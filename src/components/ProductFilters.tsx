@@ -21,26 +21,42 @@ import {
 import { ACESSORIOS_CATEGORIAS, getTiposByCategoria } from "@/data/accessoryConstants";
 import {
   applyProductFilters, countActiveFilters, createEmptyFilters, lensTypesOf, splitValues,
-  ACCESSORY_FILTER_KEYS, FRAME_FILTER_KEYS,
-  type FilterableProduct, type ProductFilterListKey, type ProductFilterValues,
+  ACCESSORY_FILTER_KEYS, FRAME_FILTER_KEYS, ORDENACOES_PRODUTO,
+  type FilterableProduct, type ProductOrdenacao, type ProductFilterListKey, type ProductFilterValues,
 } from "@/lib/productFilterLogic";
 
 export {
-  applyProductFilters, getStockLevel, getStockStatus,
-  type ProductFilterValues, type StockLevel,
+  applyProductFilters, sortProducts, getStockLevel, getStockStatus,
+  type ProductFilterValues, type ProductOrdenacao, type StockLevel,
 } from "@/lib/productFilterLogic";
 
 // Filtros lembrados por tela enquanto a aba estiver aberta (voltar para Produtos/Estoque mantém a seleção).
 const filterMemory = new Map<string, ProductFilterValues>();
 
+// A ordem de exibição fica salva no navegador (preferência do usuário, não do banco).
+const ORDENACAO_STORAGE_KEY = "jots.produtos.ordenacao";
+
+function readStoredOrdenacao(): ProductOrdenacao {
+  try {
+    const v = localStorage.getItem(ORDENACAO_STORAGE_KEY);
+    if (ORDENACOES_PRODUTO.some(o => o.value === v)) return v as ProductOrdenacao;
+  } catch { /* storage indisponível: usa o padrão */ }
+  return "alfabetica";
+}
+
+function storeOrdenacao(value: ProductOrdenacao) {
+  try { localStorage.setItem(ORDENACAO_STORAGE_KEY, value); } catch { /* sem armazenamento: só vale nesta sessão */ }
+}
+
 export function useProductFilters(memoryKey = "default") {
   const [filters, setFiltersState] = useState<ProductFilterValues>(
-    () => filterMemory.get(memoryKey) ?? createEmptyFilters(),
+    () => filterMemory.get(memoryKey) ?? { ...createEmptyFilters(), ordenacao: readStoredOrdenacao() },
   );
   const setFilters: Dispatch<SetStateAction<ProductFilterValues>> = useCallback((action) => {
     setFiltersState(prev => {
       const next = typeof action === "function" ? action(prev) : action;
       filterMemory.set(memoryKey, next);
+      if (next.ordenacao !== prev.ordenacao) storeOrdenacao(next.ordenacao);
       return next;
     });
   }, [memoryKey]);
@@ -179,7 +195,6 @@ const FIELD_LABEL: Partial<Record<ProductFilterListKey, string>> = {
   ponteArmacao: "Ponte",
   tamanhoArmacao: "Tamanho",
   filterLensSize: "Largura lente",
-  filterAlturaLente: "Altura lente",
   filterBridgeSize: "Largura ponte",
   filterTempleSize: "Comp. haste",
   catAcessorio: "Categoria",
@@ -198,9 +213,11 @@ interface ProductFiltersProps {
   onChange: (filters: ProductFilterValues) => void;
   /** Produtos da tela: alimentam as opções disponíveis (medidas, cores, tipos) e a contagem de resultados. */
   products?: FilterableProduct[];
+  /** Mostra o seletor de ordem de exibição (A–Z / mais recentes). */
+  showSort?: boolean;
 }
 
-export function ProductFilters({ filters, onChange, products = [] }: ProductFiltersProps) {
+export function ProductFilters({ filters, onChange, products = [], showSort = false }: ProductFiltersProps) {
   const { selectedFilial, filiais } = useFilial();
   const filialLocked = selectedFilial !== "all";
   const [draft, setDraft] = useState<ProductFilterValues>({ ...filters });
@@ -224,14 +241,12 @@ export function ProductFilters({ filters, onChange, products = [] }: ProductFilt
     const accessories = activeProducts.filter(p => p.is_acessorio);
     const sizes = new Set<string>();
     const lens = new Set<number>();
-    const altura = new Set<number>();
     const bridge = new Set<number>();
     const temple = new Set<number>();
     frames.forEach(p => {
       const l = p.lens_size || 0, b = p.bridge_size || 0, t = p.temple_size || 0;
       if (l > 0 || b > 0 || t > 0) sizes.add(`${l}-${b}-${t}`);
       if (l > 0) lens.add(l);
-      if ((p.altura_lente || 0) > 0) altura.add(p.altura_lente as number);
       if (b > 0) bridge.add(b);
       if (t > 0) temple.add(t);
     });
@@ -240,7 +255,7 @@ export function ProductFilters({ filters, onChange, products = [] }: ProductFilt
       list.flatMap(get);
     return {
       sizes: Array.from(sizes).sort((a, b) => parseInt(a, 10) - parseInt(b, 10) || a.localeCompare(b)),
-      lens: nums(lens), altura: nums(altura), bridge: nums(bridge), temple: nums(temple),
+      lens: nums(lens), bridge: nums(bridge), temple: nums(temple),
       estilos: mergeOptions(ESTILOS, frames.map(p => p.estilo || "")),
       coresArmacao: mergeOptions(TODAS_CORES, flat(frames, p => splitValues(p.cor_armacao))),
       coresHaste: mergeOptions(TODAS_CORES, flat(frames, p => splitValues(p.cor_haste))),
@@ -310,7 +325,8 @@ export function ProductFilters({ filters, onChange, products = [] }: ProductFilt
   };
 
   const handleClear = () => {
-    const cleared = { ...createEmptyFilters(), search: filters.search };
+    // A ordem de exibição não é filtro: limpar filtros não a altera.
+    const cleared = { ...createEmptyFilters(), search: filters.search, ordenacao: filters.ordenacao };
     setDraft(cleared);
     setPriceError("");
     onChange(cleared);
@@ -407,6 +423,17 @@ export function ProductFilters({ filters, onChange, products = [] }: ProductFilt
         />
       </div>
 
+      {showSort && (
+        <Select value={filters.ordenacao} onValueChange={(v) => onChange({ ...filters, ordenacao: v as ProductOrdenacao })}>
+          <SelectTrigger className="h-9 w-[11.5rem] text-sm" aria-label="Ordenar produtos por">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {ORDENACOES_PRODUTO.map(o => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}
+          </SelectContent>
+        </Select>
+      )}
+
       <label className="flex items-center gap-2 h-9 px-2 rounded-md border text-caption text-muted-foreground cursor-pointer select-none">
         <Switch checked={quickSearch} onCheckedChange={setQuickSearch} aria-label="Pesquisa rápida" />
         Pesquisa rápida
@@ -498,10 +525,6 @@ export function ProductFilters({ filters, onChange, products = [] }: ProductFilt
                         {available.lens.length > 0 && (
                           <MultiSelectFilter label="Largura da Lente" values={draft.filterLensSize}
                             onChange={setList("filterLensSize")} options={available.lens} />
-                        )}
-                        {available.altura.length > 0 && (
-                          <MultiSelectFilter label="Altura da Lente" values={draft.filterAlturaLente}
-                            onChange={setList("filterAlturaLente")} options={available.altura} />
                         )}
                         {available.bridge.length > 0 && (
                           <MultiSelectFilter label="Largura da Ponte" values={draft.filterBridgeSize}

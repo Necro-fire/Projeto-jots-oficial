@@ -66,7 +66,7 @@ export default function ProdutosConsignados() {
     navigate("/pdv", { state: { consignacaoMode: true, filialId: selectedFilial } });
   };
 
-  // Fetch trocas count for chart
+  // Contagem de trocas (cartão "Trocados")
   useEffect(() => {
     (async () => {
       const { count } = await (supabase as any)

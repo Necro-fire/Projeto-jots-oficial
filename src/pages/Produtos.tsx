@@ -14,7 +14,7 @@ import { FilialSelector } from "@/components/FilialSelector";
 import { useProducts, type DbProduct } from "@/hooks/useSupabaseData";
 import { useProgressiveList } from "@/hooks/useProgressiveList";
 import { ProductFormDialog } from "@/components/ProductFormDialog";
-import { ProductFilters, useProductFilters, applyProductFilters, getStockLevel } from "@/components/ProductFilters";
+import { ProductFilters, useProductFilters, applyProductFilters, sortProducts, getStockLevel } from "@/components/ProductFilters";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
@@ -41,7 +41,10 @@ export default function Produtos() {
 
   const getFilialName = (filialId: string) => filiais.find(f => f.id === filialId)?.name || filialId;
 
-  const filtered = useMemo(() => applyProductFilters(products, filters), [products, filters]);
+  const filtered = useMemo(
+    () => sortProducts(applyProductFilters(products, filters), filters.ordenacao),
+    [products, filters],
+  );
 
   // Monta os cartões aos poucos: trocar de filial/filtro não remonta milhares de itens de uma vez.
   const { visible: visibleProducts, hasMore, sentinelRef } = useProgressiveList(filtered, [selectedFilial, filters]);
@@ -250,7 +253,7 @@ export default function Produtos() {
           </div>
         </div>
 
-        {products.length > 0 && <ProductFilters filters={filters} onChange={setFilters} products={products} />}
+        {products.length > 0 && <ProductFilters filters={filters} onChange={setFilters} products={products} showSort />}
 
         {filtered.length > 0 ? (
           <>

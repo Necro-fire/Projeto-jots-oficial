@@ -1,6 +1,14 @@
 import { matchesProductFilterSearch } from "@/lib/productSearch";
+import { normalizeProductModelName } from "@/lib/productModel";
 
 export type StockLevel = "normal" | "low" | "critical" | "out_of_stock";
+
+/** Ordem de exibição da lista de produtos (não é um filtro: não conta como filtro ativo). */
+export type ProductOrdenacao = "alfabetica" | "recentes";
+export const ORDENACOES_PRODUTO: { value: ProductOrdenacao; label: string }[] = [
+  { value: "alfabetica", label: "Ordem alfabética (A–Z)" },
+  { value: "recentes", label: "Mais recentes" },
+];
 
 /**
  * Valores dos filtros de produto.
@@ -25,7 +33,6 @@ export interface ProductFilterValues {
   ponteArmacao: string[];
   tamanhoArmacao: string[];
   filterLensSize: string[];
-  filterAlturaLente: string[];
   filterBridgeSize: string[];
   filterTempleSize: string[];
   catAcessorio: string[];
@@ -35,6 +42,8 @@ export interface ProductFilterValues {
   priceMax: string;
   filial: string[];
   stockStatus: string[];
+  /** Só altera a ordem da lista; ignorada por applyProductFilters. */
+  ordenacao: ProductOrdenacao;
 }
 
 export type ProductFilterListKey = {
@@ -59,7 +68,6 @@ export function createEmptyFilters(): ProductFilterValues {
     ponteArmacao: [],
     tamanhoArmacao: [],
     filterLensSize: [],
-    filterAlturaLente: [],
     filterBridgeSize: [],
     filterTempleSize: [],
     catAcessorio: [],
@@ -69,6 +77,7 @@ export function createEmptyFilters(): ProductFilterValues {
     priceMax: "",
     filial: [],
     stockStatus: [],
+    ordenacao: "alfabetica",
   };
 }
 
@@ -76,7 +85,7 @@ export function createEmptyFilters(): ProductFilterValues {
 export const FRAME_FILTER_KEYS: ProductFilterListKey[] = [
   "classificacaoProduto", "categoriaIdade", "genero", "estilo", "corArmacao", "corHaste",
   "materialAro", "materialHaste", "tipoLente", "polarizado", "tipoHaste", "ponteArmacao",
-  "tamanhoArmacao", "filterLensSize", "filterAlturaLente", "filterBridgeSize", "filterTempleSize",
+  "tamanhoArmacao", "filterLensSize", "filterBridgeSize", "filterTempleSize",
 ];
 
 /** Campos que só fazem sentido para acessórios (limpos ao escolher "Produto Normal"). */
@@ -105,6 +114,8 @@ export function getStockStatus(stock: number, minStock?: number): "in_stock" | "
 
 /** Campos que o filtro lê; todos opcionais para aceitar qualquer linha de produto. */
 export interface FilterableProduct {
+  id?: string;
+  created_at?: string;
   model?: string;
   code?: string;
   referencia?: string;
@@ -129,7 +140,6 @@ export interface FilterableProduct {
   tipo_haste?: string;
   ponte_armacao?: string;
   lens_size?: number;
-  altura_lente?: number;
   bridge_size?: number;
   temple_size?: number;
   categoria_acessorio?: string;
@@ -210,7 +220,6 @@ export function applyProductFilters<T extends FilterableProduct>(products: T[], 
     const temple = p.temple_size || 0;
     if (f.tamanhoArmacao.length && (isAcc || !f.tamanhoArmacao.includes(`${lens}-${bridge}-${temple}`))) return false;
     if (f.filterLensSize.length && (isAcc || !f.filterLensSize.includes(String(lens)))) return false;
-    if (f.filterAlturaLente.length && (isAcc || !f.filterAlturaLente.includes(String(p.altura_lente || 0)))) return false;
     if (f.filterBridgeSize.length && (isAcc || !f.filterBridgeSize.includes(String(bridge)))) return false;
     if (f.filterTempleSize.length && (isAcc || !f.filterTempleSize.includes(String(temple)))) return false;
 
@@ -236,6 +245,19 @@ export function applyProductFilters<T extends FilterableProduct>(products: T[], 
     }
     return true;
   });
+}
+
+const byId = (a: FilterableProduct, b: FilterableProduct) => (a.id ?? "").localeCompare(b.id ?? "");
+const displayName = (p: FilterableProduct) => normalizeProductModelName(p.model) || p.referencia || "";
+
+/** Ordena a lista exibida (não altera o array recebido). Empates se resolvem pelo id, ordem estável. */
+export function sortProducts<T extends FilterableProduct>(products: T[], ordenacao: ProductOrdenacao): T[] {
+  const list = [...products];
+  if (ordenacao === "recentes") {
+    return list.sort((a, b) => (b.created_at ?? "").localeCompare(a.created_at ?? "") || byId(a, b));
+  }
+  return list.sort((a, b) =>
+    displayName(a).localeCompare(displayName(b), "pt-BR", { numeric: true, sensitivity: "base" }) || byId(a, b));
 }
 
 /** Quantos filtros estão ativos (cada campo conta 1, independente de quantas opções marcadas). */

@@ -1,6 +1,6 @@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
 import { useState, useEffect } from "react";
@@ -10,7 +10,6 @@ interface DiscountRuleDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   rules: DescontoAtacado[];
-  hasConflict: boolean;
   onConfirm: (selectedRules: DescontoAtacado[]) => void;
 }
 
@@ -30,14 +29,17 @@ function getRuleLabel(rule: DescontoAtacado): string {
   return `${type} (mín. ${rule.quantidade_minima} un.) → ${discount}`;
 }
 
-export function DiscountRuleDialog({ open, onOpenChange, rules, hasConflict, onConfirm }: DiscountRuleDialogProps) {
-  const [selectedId, setSelectedId] = useState<string>("");
+export function DiscountRuleDialog({ open, onOpenChange, rules, onConfirm }: DiscountRuleDialogProps) {
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
 
   useEffect(() => {
     if (open) {
-      setSelectedId(rules.length === 1 ? rules[0].id : "");
+      setSelectedIds(rules.length === 1 ? [rules[0].id] : []);
     }
   }, [open, rules]);
+
+  const toggle = (id: string, checked: boolean) =>
+    setSelectedIds(prev => (checked ? [...prev.filter(x => x !== id), id] : prev.filter(x => x !== id)));
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -45,18 +47,25 @@ export function DiscountRuleDialog({ open, onOpenChange, rules, hasConflict, onC
         <DialogHeader>
           <DialogTitle>Descontos disponíveis</DialogTitle>
           <DialogDescription>
-            Foram identificadas {rules.length} regras de desconto aplicáveis. Selecione qual deseja aplicar:
+            Foram identificadas {rules.length} regras de desconto aplicáveis. Marque uma ou mais para aplicar.
+            Se mais de uma valer para o mesmo produto, os descontos se acumulam (percentuais primeiro, depois valores fixos).
           </DialogDescription>
         </DialogHeader>
-        <RadioGroup value={selectedId} onValueChange={setSelectedId} className="space-y-3">
+        <div className="space-y-3 max-h-[50vh] overflow-y-auto">
           {rules.map(rule => (
             <label
               key={rule.id}
+              htmlFor={`desconto-${rule.id}`}
               className="flex items-start gap-3 p-3 rounded-lg border cursor-pointer hover:bg-secondary/50 transition-colors"
             >
-              <RadioGroupItem value={rule.id} id={rule.id} />
+              <Checkbox
+                id={`desconto-${rule.id}`}
+                checked={selectedIds.includes(rule.id)}
+                onCheckedChange={(c) => toggle(rule.id, c === true)}
+                className="mt-0.5"
+              />
               <div className="flex-1">
-                <Label htmlFor={rule.id} className="text-sm cursor-pointer">{getRuleLabel(rule)}</Label>
+                <Label htmlFor={`desconto-${rule.id}`} className="text-sm cursor-pointer">{getRuleLabel(rule)}</Label>
                 <div className="mt-1">
                   <Badge variant="secondary" className="text-[10px]">
                     {rule.quantidade_minima} produtos
@@ -65,20 +74,19 @@ export function DiscountRuleDialog({ open, onOpenChange, rules, hasConflict, onC
               </div>
             </label>
           ))}
-        </RadioGroup>
+        </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Sem desconto
           </Button>
           <Button
             onClick={() => {
-              const selected = rules.find(r => r.id === selectedId);
-              onConfirm(selected ? [selected] : []);
+              onConfirm(rules.filter(r => selectedIds.includes(r.id)));
               onOpenChange(false);
             }}
-            disabled={!selectedId}
+            disabled={selectedIds.length === 0}
           >
-            Aplicar
+            Aplicar{selectedIds.length > 1 ? ` (${selectedIds.length})` : ""}
           </Button>
         </DialogFooter>
       </DialogContent>

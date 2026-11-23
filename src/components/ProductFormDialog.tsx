@@ -21,8 +21,8 @@ import { shouldHaveFooter, renderImageWithFooter, renderImageWithoutFooter } fro
 import {
   CLASSIFICACOES, CLASSIFICACOES_OPCOES, CLASSIFICACAO_PERSONALIZADO, CATEGORIAS_IDADE, GENEROS, ESTILOS, TODAS_CORES, CORES_SOLIDAS,
   MATERIAIS_ARO, MATERIAIS_HASTE, TIPOS_LENTE, CORES_LENTE_CLIPON,
-  MEDIDAS_LENTE, MEDIDAS_ALTURA_LENTE, MEDIDAS_PONTE, MEDIDAS_HASTE as MEDIDAS_HASTE_RANGE,
-  TIPOS_HASTE, PONTES_ARMACAO, CLASSIFICACOES_PRODUTO, NCM_POR_MATERIAL, type ClassificacaoProduto,
+  MEDIDAS_LENTE, MEDIDAS_PONTE, MEDIDAS_HASTE as MEDIDAS_HASTE_RANGE,
+  TIPOS_HASTE, PONTES_ARMACAO, PONTE_PADRAO, CLASSIFICACOES_PRODUTO, NCM_POR_MATERIAL, type ClassificacaoProduto,
 } from "@/data/productConstants";
 import {
   ACESSORIOS_CATEGORIAS, getTiposByCategoria, getVariacoesByTipo,
@@ -94,13 +94,12 @@ export function ProductFormDialog({
   const [materialAro, setMaterialAro] = useState("");
   const [materialHaste, setMaterialHaste] = useState("");
   const [lensSize, setLensSize] = useState("");
-  const [alturaLente, setAlturaLente] = useState("");
   const [bridgeSize, setBridgeSize] = useState("");
   const [templeSize, setTempleSize] = useState("");
   const [tipoLente, setTipoLente] = useState("");
   const [polarizado, setPolarizado] = useState("");
   const [tipoHaste, setTipoHaste] = useState("");
-  const [ponteArmacao, setPonteArmacao] = useState("");
+  const [ponteArmacao, setPonteArmacao] = useState<string>(PONTE_PADRAO);
   const [ncm, setNcm] = useState("");
   const [classificacao, setClassificacao] = useState("");
   const [classificacaoMode, setClassificacaoMode] = useState<"predefinida" | "personalizado">("predefinida");
@@ -131,6 +130,8 @@ export function ProductFormDialog({
   const [lenteDiametro, setLenteDiametro] = useState("");
 
   const isEditing = !!product;
+  // A altura da lente saiu do cadastro. Produto antigo mantém o valor gravado (não muda o hash nem é zerado ao editar).
+  const alturaLenteGravada = isEditing ? (Number(product?.altura_lente) || 0) : 0;
 
   // Derived lists for cascading selects
   const tiposAcessorio = getTiposByCategoria(categoriaAcessorio);
@@ -169,7 +170,6 @@ export function ProductFormDialog({
       setMaterialAro(product.material_aro || "");
       setMaterialHaste(product.material_haste || "");
       setLensSize(product.lens_size ? String(product.lens_size) : "");
-      setAlturaLente(product.altura_lente ? String(product.altura_lente) : "");
       setBridgeSize(product.bridge_size ? String(product.bridge_size) : "");
       setTempleSize(product.temple_size ? String(product.temple_size) : "");
       setTipoLente(product.tipo_lente || "");
@@ -223,13 +223,12 @@ export function ProductFormDialog({
     setMaterialAro("");
     setMaterialHaste("");
     setLensSize("");
-    setAlturaLente("");
     setBridgeSize("");
     setTempleSize("");
     setTipoLente("");
     setPolarizado("");
     setTipoHaste("");
-    setPonteArmacao("");
+    setPonteArmacao(PONTE_PADRAO);
     setNcm("");
     setClassificacao("");
     setClassificacaoMode("predefinida");
@@ -372,7 +371,7 @@ export function ProductFormDialog({
       materialAro,
       materialHaste,
       lensSize: Number(lensSize) || 0,
-      alturaLente: Number(alturaLente) || 0,
+      alturaLente: alturaLenteGravada,
       bridgeSize: Number(bridgeSize) || 0,
       templeSize: Number(templeSize) || 0,
       tipoLente,
@@ -478,7 +477,7 @@ export function ProductFormDialog({
         material_aro: isAcessorio ? "" : materialAro,
         material_haste: isAcessorio ? "" : materialHaste,
         lens_size: isAcessorio ? 0 : (Number(lensSize) || 0),
-        altura_lente: isAcessorio ? 0 : (Number(alturaLente) || 0),
+        altura_lente: isAcessorio ? 0 : alturaLenteGravada,
         bridge_size: isAcessorio ? 0 : (Number(bridgeSize) || 0),
         temple_size: isAcessorio ? 0 : (Number(templeSize) || 0),
         tipo_lente: isAcessorio ? "" : tipoLenteValue,
@@ -818,10 +817,6 @@ export function ProductFormDialog({
                   <div>
                     <Label>Largura da Lente ({MEDIDAS_LENTE.min}-{MEDIDAS_LENTE.max})</Label>
                     <Input type="number" min={MEDIDAS_LENTE.min} max={MEDIDAS_LENTE.max} value={lensSize} onChange={(e) => setLensSize(e.target.value)} className="mt-1.5" />
-                  </div>
-                  <div>
-                    <Label>Altura da Lente ({MEDIDAS_ALTURA_LENTE.min}-{MEDIDAS_ALTURA_LENTE.max})</Label>
-                    <Input type="number" min={MEDIDAS_ALTURA_LENTE.min} max={MEDIDAS_ALTURA_LENTE.max} value={alturaLente} onChange={(e) => setAlturaLente(e.target.value)} className="mt-1.5" />
                   </div>
                   <div>
                     <Label>Largura da Ponte ({MEDIDAS_PONTE.min}-{MEDIDAS_PONTE.max})</Label>

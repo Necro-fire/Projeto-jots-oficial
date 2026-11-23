@@ -23,6 +23,7 @@ import { ClientSearchPanel } from "@/components/pdv/ClientSearchPanel";
 import { CreditCardInstallmentDialog } from "@/components/pdv/CreditCardInstallmentDialog";
 import { BoletoConfigDialog } from "@/components/pdv/BoletoConfigDialog";
 import { DiscountRuleDialog } from "@/components/pdv/DiscountRuleDialog";
+import { alocarDescontos, regrasAplicaveis } from "@/lib/descontoAtacado";
 import { ProductImageDialog } from "@/components/pdv/ProductImageDialog";
 import { CupomFiscalDialog } from "@/components/CupomFiscalDialog";
 import { buildCupomFromVendaId } from "@/lib/cupomFiscalUtils";
@@ -182,41 +183,11 @@ export default function PDV() {
   const [showDiscountDialog, setShowDiscountDialog] = useState(false);
   const [lastRuleSignature, setLastRuleSignature] = useState("");
 
-  // Helper: does a product match a discount rule?
-  const productMatchesRule = useCallback((product: DbProduct, rule: DescontoAtacado): boolean => {
-    if (rule.tipo_desconto === "todos") return true;
-    if (rule.tipo_desconto === "todas_armacoes") return !product.is_acessorio;
-    if (rule.tipo_desconto === "todos_acessorios") return product.is_acessorio;
-    if (rule.tipo_desconto === "armacao_especifica") return !product.is_acessorio && product.estilo === rule.categoria;
-    if (rule.tipo_desconto === "acessorio_especifico") return product.is_acessorio && (product.subcategoria_acessorio === rule.categoria || (product as any).categoria_acessorio === rule.categoria);
-    if (rule.tipo_desconto === "produto" && rule.produto_id) return product.id === rule.produto_id;
-    return false;
-  }, []);
-
-  // Find all applicable rules based on cart contents
-  const applicableRules = useMemo(() => {
-    return descontosAtacado.filter(rule => {
-      if (rule.status !== "active") return false;
-      const matchingCount = cart.filter(item => productMatchesRule(item.product, rule)).length;
-      return matchingCount >= rule.quantidade_minima;
-    });
-  }, [cart, descontosAtacado, productMatchesRule]);
-
-  // Check conflict between all applicable rules
-  const rulesHaveConflict = useMemo(() => {
-    if (applicableRules.length < 2) return false;
-    const claimed = new Set<string>();
-    for (const rule of applicableRules) {
-      const matching = cart
-        .filter(item => !claimed.has(item.cartId) && productMatchesRule(item.product, rule))
-        .sort((a, b) => Number(b.product.retail_price) - Number(a.product.retail_price));
-      if (matching.length < rule.quantidade_minima) return true;
-      for (let i = 0; i < rule.quantidade_minima; i++) {
-        claimed.add(matching[i].cartId);
-      }
-    }
-    return false;
-  }, [applicableRules, cart, productMatchesRule]);
+  // Regras ativas cujo carrinho tem itens suficientes (quantidade mínima) que casam com elas
+  const applicableRules = useMemo(
+    () => regrasAplicaveis(cart, descontosAtacado),
+    [cart, descontosAtacado],
+  );
 
   // Auto-select rules or show dialog when applicable rules change
   useEffect(() => {
@@ -235,35 +206,18 @@ export default function PDV() {
     }
   }, [applicableRules, lastRuleSignature]);
 
-  // Compute discount allocation: Map<cartId, { discountedPrice, ruleLabel }>
-  // When a rule is triggered (cart has >= quantidade_minima matching items), apply discount to ALL matching items
-  const discountAllocation = useMemo(() => {
-    const allocation = new Map<string, { discountedPrice: number; ruleLabel: string }>();
-    const claimed = new Set<string>();
+  // Só valem as regras marcadas que ainda são aplicáveis ao carrinho atual (quantidade mínima atendida).
+  const activeDiscountRules = useMemo(() => {
+    const aplicaveis = new Set(applicableRules.map(r => r.id));
+    return selectedDiscountRules.filter(r => aplicaveis.has(r.id));
+  }, [selectedDiscountRules, applicableRules]);
 
-    for (const rule of selectedDiscountRules) {
-      const matching = cart
-        .filter(item => !claimed.has(item.cartId) && productMatchesRule(item.product, rule));
-
-      // Apply discount to ALL matching items (not just quantidade_minima)
-      for (const item of matching) {
-        const price = Number(item.product.retail_price);
-        let discounted: number;
-        if (rule.tipo_valor === "percentual") {
-          discounted = price * (1 - rule.valor_desconto / 100);
-        } else {
-          discounted = Math.max(0, price - rule.valor_desconto);
-        }
-        allocation.set(item.cartId, {
-          discountedPrice: Math.round(discounted * 100) / 100,
-          ruleLabel: rule.tipo_valor === "percentual" ? `Atacado -${rule.valor_desconto}%` : `Atacado -R$${rule.valor_desconto.toFixed(2)}`,
-        });
-        claimed.add(item.cartId);
-      }
-    }
-
-    return allocation;
-  }, [cart, selectedDiscountRules, productMatchesRule]);
+  // Preço com desconto por item: Map<cartId, { discountedPrice, ruleLabel }>.
+  // Cada regra marcada vale para todos os itens que cobre; regras que cobrem o mesmo item se acumulam.
+  const discountAllocation = useMemo(
+    () => alocarDescontos(cart, activeDiscountRules),
+    [cart, activeDiscountRules],
+  );
 
   const hasAnyWholesale = discountAllocation.size > 0;
 
@@ -786,7 +740,7 @@ export default function PDV() {
               <h2 className="text-ui font-semibold">Sacola</h2>
               {hasAnyWholesale && (
                 <div className="flex items-center gap-1 ml-auto flex-wrap">
-                  {selectedDiscountRules.map(rule => (
+                  {activeDiscountRules.map(rule => (
                     <Badge key={rule.id} className="bg-success text-success-foreground text-caption">
                       {rule.tipo_valor === "percentual" ? `-${rule.valor_desconto}%` : `-R$${rule.valor_desconto.toFixed(2)}`} ({rule.quantidade_minima}un)
                     </Badge>
@@ -1111,7 +1065,6 @@ export default function PDV() {
         open={showDiscountDialog}
         onOpenChange={setShowDiscountDialog}
         rules={applicableRules}
-        hasConflict={rulesHaveConflict}
         onConfirm={(rules) => setSelectedDiscountRules(rules)}
       />
 

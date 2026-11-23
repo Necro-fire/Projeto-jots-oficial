@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  applyProductFilters, countActiveFilters, createEmptyFilters, getStockLevel, lensTypesOf,
+  applyProductFilters, countActiveFilters, createEmptyFilters, getStockLevel, lensTypesOf, sortProducts,
   type FilterableProduct, type ProductFilterValues,
 } from "./productFilterLogic";
 import { matchesProductFilterSearch } from "./productSearch";
@@ -149,5 +149,34 @@ describe("helpers", () => {
   it("countActiveFilters conta cada campo uma vez", () => {
     expect(countActiveFilters(withFilters({ estilo: ["A", "B"], priceMin: "10", tipoItem: "normal" }))).toBe(3);
     expect(countActiveFilters(withFilters({ filial: ["1"] }), { ignoreFilial: true })).toBe(0);
+  });
+});
+
+describe("sortProducts — ordem de exibição", () => {
+  const list = [
+    { id: "3", model: "Zeta 10", created_at: "2026-01-01T10:00:00Z" },
+    { id: "1", model: "ágata", created_at: "2026-03-01T10:00:00Z" },
+    { id: "2", model: "Zeta 2", created_at: "2026-02-01T10:00:00Z" },
+    { id: "4", model: "Beta", created_at: "2026-03-01T10:00:00Z" },
+  ];
+
+  it("alfabética pt-BR, com acentos e números naturais", () => {
+    expect(sortProducts(list, "alfabetica").map(p => p.model)).toEqual(["ágata", "Beta", "Zeta 2", "Zeta 10"]);
+  });
+
+  it("mais recentes primeiro, empate pelo id", () => {
+    expect(sortProducts(list, "recentes").map(p => p.id)).toEqual(["1", "4", "2", "3"]);
+  });
+
+  it("não altera a lista recebida", () => {
+    const copia = [...list];
+    sortProducts(list, "recentes");
+    expect(list).toEqual(copia);
+  });
+
+  it("a ordenação não conta como filtro ativo nem filtra", () => {
+    const f = withFilters({ ordenacao: "recentes" });
+    expect(countActiveFilters(f)).toBe(0);
+    expect(applyProductFilters([frame({})], f)).toHaveLength(1);
   });
 });

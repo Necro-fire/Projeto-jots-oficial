@@ -64,13 +64,14 @@ export const CORES_LENTE_CLIPON = [
 ] as const;
 
 export const MEDIDAS_LENTE = { min: 40, max: 65 } as const;
-export const MEDIDAS_ALTURA_LENTE = { min: 15, max: 70 } as const;
 export const MEDIDAS_PONTE = { min: 10, max: 30 } as const;
 export const MEDIDAS_HASTE = { min: 125, max: 155 } as const;
 
 export const TIPOS_HASTE = ["180", "360"] as const;
 
 export const PONTES_ARMACAO = ["Plaqueta", "Anatômica", "Normal"] as const;
+/** Ponte pré-selecionada no cadastro de armações (pode ser alterada). */
+export const PONTE_PADRAO: (typeof PONTES_ARMACAO)[number] = "Normal";
 
 export const CATEGORIAS_IDADE_LABEL: Record<string, string> = {
   "Adulto": "Adulto (Ex: Masculino adulto, Feminino adulto)",
