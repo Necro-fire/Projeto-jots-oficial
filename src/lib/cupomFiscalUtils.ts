@@ -99,6 +99,8 @@ export async function buildCupomFromVendaId(vendaId: string): Promise<CupomFisca
       quantidade: item.quantity,
       valorUnitario: Number(item.unit_price),
       total: Number(item.total),
+      acrescimoPersonalizacao: Number(item.acrescimo_personalizacao) || 0,
+      comDesconto: Number(item.preco_tabela) > Number(item.unit_price),
     }));
 
   const empresa = empresaRes.data;

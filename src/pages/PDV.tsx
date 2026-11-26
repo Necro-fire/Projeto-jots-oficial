@@ -5,6 +5,8 @@ import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
+import { OpcaoPersonalizado } from "@/components/pdv/OpcaoPersonalizado";
+import { acrescimoDe, comPrecoDaVenda } from "@/lib/personalizacao";
 import { Separator } from "@/components/ui/separator";
 import { toast } from "sonner";
 import { motion, AnimatePresence } from "framer-motion";
@@ -46,6 +48,8 @@ import {
 interface CartItem {
   cartId: string;
   product: DbProduct;
+  /** Só na sacola da venda: esta unidade leva o acréscimo da personalização. */
+  personalizado?: boolean;
 }
 
 let cartIdCounter = 0;
@@ -183,6 +187,61 @@ export default function PDV() {
   const [showDiscountDialog, setShowDiscountDialog] = useState(false);
   const [lastRuleSignature, setLastRuleSignature] = useState("");
 
+  // Quantas unidades de cada produto saem personalizadas nesta venda (as demais saem comuns).
+  const [personalizados, setPersonalizados] = useState<Record<string, number>>({});
+
+  // Sacola com o preço desta venda (acréscimo antes dos descontos). Consignação não cobra nada.
+  // As primeiras unidades de cada produto são as personalizadas: a lixeira, que tira a última,
+  // remove primeiro uma comum.
+  const cartDaVenda = useMemo<CartItem[]>(() => {
+    if (consignacaoMode) return cart;
+    const jaMarcadas: Record<string, number> = {};
+    return cart.map(item => {
+      const { id } = item.product;
+      jaMarcadas[id] = (jaMarcadas[id] || 0) + 1;
+      const personalizado = acrescimoDe(item.product) > 0 && jaMarcadas[id] <= (personalizados[id] || 0);
+      return { ...item, personalizado, product: comPrecoDaVenda(item.product, personalizado) };
+    });
+  }, [cart, personalizados, consignacaoMode]);
+
+  // A quantidade personalizada nunca passa do que está na sacola; quem sai dela é esquecido.
+  useEffect(() => {
+    setPersonalizados(prev => {
+      let mudou = false;
+      const novo: Record<string, number> = {};
+      for (const [id, quantidade] of Object.entries(prev)) {
+        const ajustada = Math.min(quantidade, cart.filter(i => i.product.id === id).length);
+        if (ajustada !== quantidade) mudou = true;
+        if (ajustada > 0) novo[id] = ajustada;
+      }
+      return mudou ? novo : prev;
+    });
+  }, [cart]);
+
+  const definirPersonalizados = (productId: string, quantidade: number) => {
+    if (quantidade === (personalizados[productId] || 0)) return;
+    setPersonalizados(prev => {
+      const novo = { ...prev };
+      if (quantidade > 0) novo[productId] = quantidade;
+      else delete novo[productId];
+      return novo;
+    });
+    descartarParcelasEscolhidas();
+  };
+
+  // O total mudou: parcelas e juros escolhidos para o valor antigo não podem ser reaproveitados.
+  const descartarParcelasEscolhidas = () => {
+    setPaymentEntries(prev => prev.map(e => ({
+      ...e, installments: undefined, finalTotal: undefined, boletoInterval: undefined, boletoInstallments: undefined,
+    })));
+    if (creditCardInfo || boletoInfo) {
+      setCreditCardInfo(null);
+      setBoletoInfo(null);
+      setPaymentMethod("");
+      toast.info("O total mudou. Escolha a forma de pagamento novamente.");
+    }
+  };
+
   // Regras ativas cujo carrinho tem itens suficientes (quantidade mínima) que casam com elas
   const applicableRules = useMemo(
     () => regrasAplicaveis(cart, descontosAtacado),
@@ -212,27 +271,35 @@ export default function PDV() {
     return selectedDiscountRules.filter(r => aplicaveis.has(r.id));
   }, [selectedDiscountRules, applicableRules]);
 
+  /** Guarda os descontos na ordem escolhida (lista vazia = sem desconto). */
+  const escolherDescontos = (regras: DescontoAtacado[]) => {
+    const ids = (lista: DescontoAtacado[]) => lista.map(r => r.id).join(",");
+    if (ids(regras) === ids(activeDiscountRules)) return;
+    setSelectedDiscountRules(regras);
+    descartarParcelasEscolhidas();
+  };
+
   // Preço com desconto por item: Map<cartId, { discountedPrice, ruleLabel }>.
   // Cada regra marcada vale para todos os itens que cobre; regras que cobrem o mesmo item se acumulam.
   const discountAllocation = useMemo(
-    () => alocarDescontos(cart, activeDiscountRules),
-    [cart, activeDiscountRules],
+    () => alocarDescontos(cartDaVenda, activeDiscountRules),
+    [cartDaVenda, activeDiscountRules],
   );
 
   const hasAnyWholesale = discountAllocation.size > 0;
 
   const subtotal = useMemo(() => {
     let total = 0;
-    for (const item of cart) {
+    for (const item of cartDaVenda) {
       const disc = discountAllocation.get(item.cartId);
       total += disc ? disc.discountedPrice : Number(item.product.retail_price);
     }
     return total;
-  }, [cart, discountAllocation]);
+  }, [cartDaVenda, discountAllocation]);
 
   const subtotalOriginal = useMemo(() => {
-    return cart.reduce((sum, item) => sum + Number(item.product.retail_price), 0);
-  }, [cart]);
+    return cartDaVenda.reduce((sum, item) => sum + Number(item.product.retail_price), 0);
+  }, [cartDaVenda]);
 
   const totalSaved = subtotalOriginal - subtotal;
 
@@ -325,25 +392,30 @@ export default function PDV() {
     setSubmitting(true);
     try {
       // Build sale items grouped by product with discount allocation
-      const grouped = new Map<string, { product: DbProduct; count: number; totalPrice: number }>();
-      for (const item of cart) {
+      // Unidades comuns e personalizadas do mesmo produto viram itens separados (preços diferentes).
+      const grouped = new Map<string, { product: DbProduct; personalizado: boolean; regras?: string[]; count: number; totalPrice: number }>();
+      for (const item of cartDaVenda) {
         const disc = discountAllocation.get(item.cartId);
         const price = disc ? disc.discountedPrice : Number(item.product.retail_price);
-        const existing = grouped.get(item.product.id);
+        const personalizado = !!item.personalizado;
+        const chave = `${item.product.id}|${personalizado}`;
+        const existing = grouped.get(chave);
         if (existing) {
           existing.count++;
           existing.totalPrice += price;
         } else {
-          grouped.set(item.product.id, { product: item.product, count: 1, totalPrice: price });
+          grouped.set(chave, { product: item.product, personalizado, regras: disc?.regraIds, count: 1, totalPrice: price });
         }
       }
-      const items = Array.from(grouped.values()).map(({ product, count, totalPrice }) => ({
+      const items = Array.from(grouped.values()).map(({ product, personalizado, regras, count, totalPrice }) => ({
         produto_id: product.id,
         product_code: product.referencia,
         product_model: normalizeProductModelName(product.model) || product.referencia,
         quantity: count,
         unit_price: Math.round((totalPrice / count) * 100) / 100,
         custo_unitario: (product as any).custo ?? 0,
+        personalizado,
+        regras,
       }));
 
       // Determine origin based on payment method
@@ -512,7 +584,10 @@ export default function PDV() {
       seen.set(id, n);
       restored.push({ cartId: nextCartId(), product });
     }
-    if (restored.length > 0) setCart(prev => (prev.length === 0 ? restored : prev));
+    if (restored.length > 0) {
+      setCart(prev => (prev.length === 0 ? restored : prev));
+      if (snap.personalizados) setPersonalizados(snap.personalizados);
+    }
     if (snap.selectedClient) setSelectedClient(prev => prev || snap.selectedClient);
     if (snap.paymentMethod) setPaymentMethod(prev => prev || snap.paymentMethod);
     if (snap.consignacaoMode) setConsignacaoMode(true);
@@ -531,8 +606,9 @@ export default function PDV() {
       selectedClient,
       paymentMethod,
       consignacaoMode,
+      personalizados,
     });
-  }, [sessionHydrated, cart, selectedFilial, selectedClient, paymentMethod, consignacaoMode]);
+  }, [sessionHydrated, cart, selectedFilial, selectedClient, paymentMethod, consignacaoMode, personalizados]);
 
   // Browser tab close / refresh warning
   useEffect(() => {
@@ -736,17 +812,22 @@ export default function PDV() {
          <div className="flex-[2] flex flex-col max-w-md">
           <div className="p-4 pb-2 space-y-2 shrink-0">
             <div className="flex items-center gap-2">
-              <ShoppingCart className="h-4 w-4 text-muted-foreground" />
+              <ShoppingCart className="h-4 w-4 shrink-0 text-muted-foreground" />
               <h2 className="text-ui font-semibold">Sacola</h2>
-              {hasAnyWholesale && (
-                <div className="flex items-center gap-1 ml-auto flex-wrap">
-                  {activeDiscountRules.map(rule => (
-                    <Badge key={rule.id} className="bg-success text-success-foreground text-caption">
-                      {rule.tipo_valor === "percentual" ? `-${rule.valor_desconto}%` : `-R$${rule.valor_desconto.toFixed(2)}`} ({rule.quantidade_minima}un)
-                    </Badge>
-                  ))}
-                </div>
-              )}
+              <div className="flex items-center justify-end gap-1 ml-auto flex-wrap">
+                {hasAnyWholesale && activeDiscountRules.map((rule, posicao) => (
+                  <Badge key={rule.id} className="bg-success text-success-foreground text-caption">
+                    {activeDiscountRules.length > 1 ? `${posicao + 1}º ` : ""}
+                    {rule.tipo_valor === "percentual" ? `-${rule.valor_desconto}%` : `-R$${rule.valor_desconto.toFixed(2)}`} ({rule.quantidade_minima}un)
+                  </Badge>
+                ))}
+                {applicableRules.length > 1 && !consignacaoMode && (
+                  <Button variant="outline" size="sm" className="h-6 px-2 text-caption" onClick={() => setShowDiscountDialog(true)}>
+                    <Tag className="h-3 w-3 mr-1" />
+                    Alterar descontos
+                  </Button>
+                )}
+              </div>
             </div>
             <ClientSearchPanel
               clients={clients}
@@ -759,9 +840,9 @@ export default function PDV() {
             <AnimatePresence mode="popLayout">
               {(() => {
                 // Group cart items by product ID for display
-                const grouped: { productId: string; product: DbProduct; cartIds: string[]; qty: number; totalOriginal: number; totalDiscounted: number; ruleLabel?: string }[] = [];
+                const grouped: { productId: string; product: DbProduct; cartIds: string[]; qty: number; totalOriginal: number; totalDiscounted: number; ruleLabel?: string; qtyPersonalizada: number; precoComum: number; precoPersonalizado: number }[] = [];
                 const seen = new Map<string, number>();
-                for (const item of cart) {
+                for (const item of cartDaVenda) {
                   const disc = discountAllocation.get(item.cartId);
                   const idx = seen.get(item.product.id);
                   if (idx !== undefined) {
@@ -771,7 +852,11 @@ export default function PDV() {
                     g.totalOriginal += Number(item.product.retail_price);
                     g.totalDiscounted += disc ? disc.discountedPrice : Number(item.product.retail_price);
                     if (disc && !g.ruleLabel) g.ruleLabel = disc.ruleLabel;
+                    const unitario = disc ? disc.discountedPrice : Number(item.product.retail_price);
+                    if (item.personalizado) { g.qtyPersonalizada++; g.precoPersonalizado = unitario; }
+                    else g.precoComum = unitario;
                   } else {
+                    const unitario = disc ? disc.discountedPrice : Number(item.product.retail_price);
                     seen.set(item.product.id, grouped.length);
                     grouped.push({
                       productId: item.product.id,
@@ -781,6 +866,9 @@ export default function PDV() {
                       totalOriginal: Number(item.product.retail_price),
                       totalDiscounted: disc ? disc.discountedPrice : Number(item.product.retail_price),
                       ruleLabel: disc?.ruleLabel,
+                      qtyPersonalizada: item.personalizado ? 1 : 0,
+                      precoComum: item.personalizado ? 0 : unitario,
+                      precoPersonalizado: item.personalizado ? unitario : 0,
                     });
                   }
                 }
@@ -791,6 +879,18 @@ export default function PDV() {
                       <p className="text-ui font-medium truncate">{g.product.model || g.product.referencia}</p>
                       <p className="text-caption text-muted-foreground">{g.product.color}</p>
                       {g.ruleLabel && <p className="text-[10px] text-success">{g.ruleLabel}</p>}
+                      {!consignacaoMode && acrescimoDe(g.product) > 0 && (
+                        <OpcaoPersonalizado
+                          produto={g.product.model || g.product.referencia}
+                          acrescimo={acrescimoDe(g.product)}
+                          total={g.qty}
+                          quantidade={g.qtyPersonalizada}
+                          precoComum={g.precoComum}
+                          precoPersonalizado={g.precoPersonalizado}
+                          comDesconto={!!g.ruleLabel}
+                          onChange={(quantidade) => definirPersonalizados(g.productId, quantidade)}
+                        />
+                      )}
                     </div>
                     <div className="flex flex-col items-end w-24">
                       {consignacaoMode ? (
@@ -1065,7 +1165,8 @@ export default function PDV() {
         open={showDiscountDialog}
         onOpenChange={setShowDiscountDialog}
         rules={applicableRules}
-        onConfirm={(rules) => setSelectedDiscountRules(rules)}
+        selected={activeDiscountRules}
+        onConfirm={escolherDescontos}
       />
 
       {/* Product Image Zoom */}

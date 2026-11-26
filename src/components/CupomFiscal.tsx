@@ -37,6 +37,9 @@ export interface CupomFiscalData {
     quantidade: number;
     valorUnitario: number;
     total: number;
+    /** Acréscimo de personalização por unidade, já contido no valor unitário (antes dos descontos). */
+    acrescimoPersonalizacao?: number;
+    comDesconto?: boolean;
   }[];
   subtotal?: number;
   valorOriginal?: number;
@@ -305,6 +308,10 @@ const CupomFiscal = forwardRef<HTMLDivElement, { data: CupomFiscalData }>(
       const unitStr = fmtCurrencyPad(item.valorUnitario);
       const totalStr = fmtCurrencyPad(item.total);
       lines.push(`      ${qty}${unitStr}        ${totalStr}`);
+      if ((item.acrescimoPersonalizacao ?? 0) > 0) {
+        lines.push(`      Personalização: +${fmtCurrency(Number(item.acrescimoPersonalizacao))} por un.`);
+        lines.push(item.comDesconto ? "      (somada antes do desconto)" : "      (já incluída no valor unitário)");
+      }
       lines.push("");
     });
 

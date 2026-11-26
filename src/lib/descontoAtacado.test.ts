@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { DescontoAtacado } from "@/hooks/useDescontosAtacado";
 import {
-  alocarDescontos, aplicarRegrasAoPreco, ordenarRegras, regraAtendeProduto, regrasAplicaveis,
+  alocarDescontos, aplicarRegrasAoPreco, regraAtendeProduto, regrasAplicaveis,
   type ItemDoCarrinho, type ProdutoDoDesconto,
 } from "./descontoAtacado";
 
@@ -19,10 +19,11 @@ describe("aplicarRegrasAoPreco", () => {
   it("uma regra percentual", () => {
     expect(aplicarRegrasAoPreco(100, [regra({ valor_desconto: 10 })])).toBe(90);
   });
-  it("percentual e depois fixo: R$100 -10% -R$5 = R$85", () => {
+  it("segue a ordem escolhida: a mesma dupla dá preços diferentes", () => {
     const fixo = regra({ id: "f", tipo_valor: "fixo", valor_desconto: 5 });
     const perc = regra({ id: "p", valor_desconto: 10 });
-    expect(aplicarRegrasAoPreco(100, [fixo, perc])).toBe(85);
+    expect(aplicarRegrasAoPreco(100, [perc, fixo])).toBe(85); // 100 -> 90 -> 85
+    expect(aplicarRegrasAoPreco(100, [fixo, perc])).toBe(85.5); // 100 -> 95 -> 85,50
   });
   it("dois percentuais compõem (10% e 10% = R$81)", () => {
     expect(aplicarRegrasAoPreco(100, [regra({ id: "a" }), regra({ id: "b" })])).toBe(81);
@@ -32,17 +33,6 @@ describe("aplicarRegrasAoPreco", () => {
   });
   it("arredonda a centavos", () => {
     expect(aplicarRegrasAoPreco(33.33, [regra({ valor_desconto: 15 })])).toBe(28.33);
-  });
-});
-
-describe("ordenarRegras", () => {
-  it("percentuais (maior primeiro) antes de fixos", () => {
-    const rs = [
-      regra({ id: "fixo", tipo_valor: "fixo", valor_desconto: 20 }),
-      regra({ id: "p5", valor_desconto: 5 }),
-      regra({ id: "p15", valor_desconto: 15 }),
-    ];
-    expect(ordenarRegras(rs).map(r => r.id)).toEqual(["p15", "p5", "fixo"]);
   });
 });
 
@@ -62,6 +52,11 @@ describe("alocarDescontos", () => {
     expect(al.get("1")?.discountedPrice).toBe(85);
     expect(al.get("1")?.ruleLabel).toBe("Atacado -10% + -R$5.00");
     expect(al.get("2")?.discountedPrice).toBe(15);
+  });
+  it("a ordem escolhida vale no preço, no rótulo e na lista enviada ao banco", () => {
+    const al = alocarDescontos(carrinho, [rTodos, rArm]);
+    expect(al.get("1")).toEqual({ discountedPrice: 85.5, ruleLabel: "Atacado -R$5.00 + -10%", regraIds: ["todos", "arm"] });
+    expect(al.get("2")?.regraIds).toEqual(["todos"]);
   });
   it("sem regras marcadas ninguém recebe desconto", () => {
     expect(alocarDescontos(carrinho, []).size).toBe(0);

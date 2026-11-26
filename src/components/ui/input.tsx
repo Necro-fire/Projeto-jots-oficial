@@ -9,8 +9,21 @@ type InputProps = React.ComponentProps<"input"> & {
 };
 
 const Input = React.forwardRef<HTMLInputElement, InputProps>(
-  ({ className, type, onChange, preserveCase = false, style, ...props }, ref) => {
+  ({ className, type, onChange, onWheel, onKeyDown, preserveCase = false, style, ...props }, ref) => {
     const shouldUppercase = !preserveCase && !SKIP_UPPERCASE_TYPES.has(type || "text");
+
+    // Em campo numérico o valor só muda digitando: o navegador não pode somar nem subtrair sozinho.
+    // As setinhas visuais são escondidas em index.css.
+    const handleWheel = (e: React.WheelEvent<HTMLInputElement>) => {
+      // O navegador só altera o valor pela rolagem se o campo estiver em foco; sem foco, a tela rola normalmente.
+      if (type === "number") e.currentTarget.blur();
+      onWheel?.(e);
+    };
+
+    const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+      if (type === "number" && (e.key === "ArrowUp" || e.key === "ArrowDown")) e.preventDefault();
+      onKeyDown?.(e);
+    };
 
     const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
       if (shouldUppercase) {
@@ -33,6 +46,8 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(
         )}
         ref={ref}
         onChange={handleChange}
+        onWheel={handleWheel}
+        onKeyDown={handleKeyDown}
         style={resolvedStyle}
         {...props}
       />

@@ -653,8 +653,9 @@ export function getVariacoesDuplas(categoriaNome: string) {
   return getCategoriaByName(categoriaNome)?.variacoesDuplas;
 }
 
-export function isPersonalizavel(categoriaNome: string): boolean {
-  return !!getCategoriaByName(categoriaNome)?.perguntarPersonalizado;
+/** Aceita personalização: a categoria inteira (Estojos) ou o tipo "Personalizado(a)" (canetas, sacolas). */
+export function isPersonalizavel(categoriaNome: string, tipoNome = ""): boolean {
+  return !!getCategoriaByName(categoriaNome)?.perguntarPersonalizado || /personalizad[oa]/i.test(tipoNome);
 }
 
 export function isLenteCategory(categoriaNome: string): boolean {

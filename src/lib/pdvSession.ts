@@ -9,6 +9,16 @@ export interface PdvSnapshot {
   selectedClient: string;
   paymentMethod: string;
   consignacaoMode: boolean;
+  /** Por id de produto: quantas unidades saem personalizadas nesta venda. */
+  personalizados?: Record<string, number>;
+}
+
+function lerPersonalizados(valor: unknown): Record<string, number> | undefined {
+  if (!valor || typeof valor !== "object" || Array.isArray(valor)) return undefined;
+  const validos = Object.entries(valor).filter(
+    (par): par is [string, number] => Number.isInteger(par[1]) && (par[1] as number) > 0,
+  );
+  return validos.length > 0 ? Object.fromEntries(validos) : undefined;
 }
 
 const KEY = "jots:pdv-session:v1";
@@ -29,12 +39,14 @@ export function loadPdvSession(): PdvSnapshot | null {
     if (!raw) return null;
     const data = JSON.parse(raw) as Partial<PdvSnapshot>;
     if (!data || !Array.isArray(data.productIds)) return null;
+    const personalizados = lerPersonalizados(data.personalizados);
     return {
       filial: String(data.filial ?? ""),
       productIds: data.productIds.filter((id): id is string => typeof id === "string"),
       selectedClient: String(data.selectedClient ?? ""),
       paymentMethod: String(data.paymentMethod ?? ""),
       consignacaoMode: Boolean(data.consignacaoMode),
+      ...(personalizados ? { personalizados } : {}),
     };
   } catch {
     return null;

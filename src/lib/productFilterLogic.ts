@@ -6,7 +6,7 @@ export type StockLevel = "normal" | "low" | "critical" | "out_of_stock";
 /** Ordem de exibição da lista de produtos (não é um filtro: não conta como filtro ativo). */
 export type ProductOrdenacao = "alfabetica" | "recentes";
 export const ORDENACOES_PRODUTO: { value: ProductOrdenacao; label: string }[] = [
-  { value: "alfabetica", label: "Ordem alfabética (A–Z)" },
+  { value: "alfabetica", label: "Nome (A–Z)" },
   { value: "recentes", label: "Mais recentes" },
 ];
 

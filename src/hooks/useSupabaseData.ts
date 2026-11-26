@@ -37,6 +37,9 @@ export interface DbProduct {
   tipo_produto_id: string | null;
   hash_produto: string;
   custo: number;
+  /** Aceita personalização; o acréscimo é cobrado no PDV quando a venda é marcada. */
+  personalizado?: boolean;
+  acrescimo_personalizado?: number;
 }
 
 export interface DbClient {
@@ -412,7 +415,7 @@ export interface PaymentSplit {
  * Usuário, desconto e totais são determinados pelo banco, não por este payload.
  */
 export async function createVenda(
-  items: { produto_id: string; product_code: string; product_model: string; quantity: number; unit_price: number; custo_unitario?: number }[],
+  items: { produto_id: string; product_code: string; product_model: string; quantity: number; unit_price: number; custo_unitario?: number; personalizado?: boolean; regras?: string[] }[],
   clientId: string | null,
   clientName: string,
   paymentMethod: string,
@@ -435,6 +438,8 @@ export async function createVenda(
         produto_id: i.produto_id,
         quantity: i.quantity,
         unit_price: i.unit_price,
+        personalizado: i.personalizado || undefined,
+        regras: i.regras && i.regras.length > 0 ? i.regras : undefined,
       })),
       splits: paymentSplits?.map(s => ({
         method: s.method,

@@ -566,6 +566,7 @@ export function NovaCompraDialog({ open, onOpenChange, onSuccess, fornecedorIdPr
             if (!open) handleSkipPending();
           }}
           presetFilialId={cadastroFilialId}
+          filialDaCompra={compraFilialId ?? undefined}
           presetQuantidade={currentPending.quantidade}
           presetCusto={currentPending.valor_unitario}
           presetName={currentPending.produto_model}

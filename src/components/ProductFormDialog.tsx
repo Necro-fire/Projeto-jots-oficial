@@ -14,6 +14,9 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { toast } from "sonner";
 import type { DbProduct } from "@/hooks/useSupabaseData";
+import { AvisoArmacaoExistente, type SituacaoArmacao } from "@/components/AvisoArmacaoExistente";
+import { useArmacaoExistente, type OrigemConfirmacao, type PedidoArmacao } from "@/hooks/useArmacaoExistente";
+import { normalizarChaveArmacao, type ArmacaoCadastrada } from "@/lib/armacaoExistente";
 
 import { generateProductHash } from "@/lib/productHash";
 import { normalizeProductModelName, resolveProductModelName } from "@/lib/productModel";
@@ -46,7 +49,9 @@ interface ProductFormDialogProps {
   presetCusto?: number;
   /** Pré-define o nome/modelo do produto. */
   presetName?: string;
-  /** Callback após salvar com sucesso, recebe os IDs criados (1 ou 3 quando filial=all). */
+  /** Filial onde a compra foi registrada: no fluxo de compra, só ela conta para achar armação já cadastrada. */
+  filialDaCompra?: string;
+  /** Callback após salvar com sucesso: IDs criados (1 ou 3 quando filial=all) ou o ID da armação já cadastrada. */
   onSaved?: (produtoIds: string[]) => void;
 }
 
@@ -58,9 +63,10 @@ export function ProductFormDialog({
   presetQuantidade,
   presetCusto,
   presetName,
+  filialDaCompra,
   onSaved,
 }: ProductFormDialogProps) {
-  const { selectedFilial } = useFilial();
+  const { selectedFilial, filiais } = useFilial();
   const filialLocked = selectedFilial !== "all";
   const [classificacaoProduto, setClassificacaoProduto] = useState<ClassificacaoProduto | "">("");
   const isAcessorio = classificacaoProduto === "Acessório";
@@ -129,9 +135,23 @@ export function ProductFormDialog({
   const [lenteAdicao, setLenteAdicao] = useState("");
   const [lenteDiametro, setLenteDiametro] = useState("");
 
-  const isEditing = !!product;
+  // Armação que já existe no sistema, identificada por código da peça + classificação.
+  const [situacao, setSituacao] = useState<SituacaoArmacao>({ tipo: "nova" });
+  const [preparandoImagem, setPreparandoImagem] = useState(false);
+  /** O que o usuário tinha digitado antes do primeiro preenchimento automático. */
+  const antesDoPreenchimento = useRef<ReturnType<typeof capturarFormulario> | null>(null);
+  /** Filial escolhida pelo próprio usuário; a preenchida automaticamente não restringe a próxima busca. */
+  const filialDoUsuario = useRef("");
+  /** Muda a cada novo preenchimento: descarta o que ainda estiver sendo preparado para o anterior. */
+  const geracaoFormulario = useRef(0);
+
+  const vinculado = situacao.tipo === "existente" ? situacao.produto : null;
+  /** Produto que o botão Salvar altera: o aberto pelo lápis ou o identificado durante o cadastro. */
+  const produtoAtual: DbProduct | null = product ?? vinculado;
+
+  const isEditing = !!produtoAtual;
   // A altura da lente saiu do cadastro. Produto antigo mantém o valor gravado (não muda o hash nem é zerado ao editar).
-  const alturaLenteGravada = isEditing ? (Number(product?.altura_lente) || 0) : 0;
+  const alturaLenteGravada = isEditing ? (Number(produtoAtual?.altura_lente) || 0) : 0;
 
   // Derived lists for cascading selects
   const tiposAcessorio = getTiposByCategoria(categoriaAcessorio);
@@ -141,54 +161,81 @@ export function ProductFormDialog({
   const tiposVendaAcessorio = getTiposVendaByCategoria(categoriaAcessorio);
   const showMaterial = hasMaterial(categoriaAcessorio);
 
+  /** Preenche o formulário com um produto cadastrado (edição ou armação identificada). */
+  const preencherFormulario = (product: DbProduct) => {
+    const cat = product.category as ClassificacaoProduto;
+    setClassificacaoProduto(product.is_acessorio ? "Acessório" : (["Receituário", "Solar", "Clip-on"].includes(cat) ? cat : ""));
+    // Load clip-on lenses from tipo_lente JSON
+    if (cat === "Clip-on" && product.tipo_lente) {
+      try {
+        const parsed = JSON.parse(product.tipo_lente);
+        if (Array.isArray(parsed)) {
+          setCliponQtdLentes(parsed.length);
+          setCliponLentes(parsed);
+        }
+      } catch { /* not JSON, ignore */ }
+    }
+    setReferencia(product.referencia || "");
+    setName(normalizeProductModelName(product.model));
+    setPrice(Number(product.retail_price) || 0);
+    setCusto(Number(product.custo) || 0);
+    setDetail(product.description || "");
+    setFilial(product.filial_id);
+    setQuantidade(String(product.stock));
+    setCategoriaIdade(product.categoria_idade || "");
+    setGenero(product.genero || "");
+    setEstilo(product.estilo || "");
+    setCoresArmacao(parseCores(product.cor_armacao));
+    setCoresHaste(parseCores((product as any).cor_haste));
+    setMaterialAro(product.material_aro || "");
+    setMaterialHaste(product.material_haste || "");
+    setLensSize(product.lens_size ? String(product.lens_size) : "");
+    setBridgeSize(product.bridge_size ? String(product.bridge_size) : "");
+    setTempleSize(product.temple_size ? String(product.temple_size) : "");
+    setTipoLente(product.tipo_lente || "");
+    setPolarizado((product as any).polarizado || "");
+    setTipoHaste((product as any).tipo_haste || "");
+    setPonteArmacao((product as any).ponte_armacao || "");
+    setSubcategoriaAcessorio((product as any).subcategoria_acessorio || "");
+    setCategoriaAcessorio((product as any).categoria_acessorio || "");
+    setTipoAcessorio((product as any).tipo_acessorio || "");
+    setVariacaoAcessorio((product as any).variacao_acessorio || "");
+    setCoresAcessorioSel(parseCores((product as any).cor_acessorio));
+    setMaterialAcessorio((product as any).material_acessorio || "");
+    setTipoVenda((product as any).tipo_venda || "");
+    setIsPersonalizado(!!product.personalizado);
+    setAcrescimoPersonalizado(Number(product.acrescimo_personalizado) || 0);
+    setNcm((product as any).ncm || "");
+    const cls = (product as any).classificacao || "";
+    setClassificacao(cls);
+    setClassificacaoMode(cls && !(CLASSIFICACOES as readonly string[]).includes(cls) ? "personalizado" : "predefinida");
+    setImagePreview(product.image_url || null);
+    setDuplicateInfo(null);
+  };
+
+  // Consulta a armação já cadastrada. Só lê; a gravação continua no botão de salvar.
+  const armacoes = useArmacaoExistente({
+    onResultado: (lista, pedido) => aplicarResultado(lista, pedido),
+    onErro: (erro) => toast.error("Não foi possível consultar a armação", {
+      description: erro instanceof Error ? erro.message : undefined,
+    }),
+  });
+  const reiniciarBusca = armacoes.reiniciar;
+
+  const esquecerArmacao = () => {
+    reiniciarBusca();
+    geracaoFormulario.current += 1;
+    antesDoPreenchimento.current = null;
+    setSituacao({ tipo: "nova" });
+    setPreparandoImagem(false);
+  };
+
   useEffect(() => {
+    esquecerArmacao();
+    filialDoUsuario.current = presetFilialId ?? "";
     if (product) {
-      const cat = product.category as ClassificacaoProduto;
-      setClassificacaoProduto(product.is_acessorio ? "Acessório" : (["Receituário", "Solar", "Clip-on"].includes(cat) ? cat : ""));
-      // Load clip-on lenses from tipo_lente JSON
-      if (cat === "Clip-on" && product.tipo_lente) {
-        try {
-          const parsed = JSON.parse(product.tipo_lente);
-          if (Array.isArray(parsed)) {
-            setCliponQtdLentes(parsed.length);
-            setCliponLentes(parsed);
-          }
-        } catch { /* not JSON, ignore */ }
-      }
-      setReferencia(product.referencia || "");
-      setName(normalizeProductModelName(product.model));
-      setPrice(Number(product.retail_price) || 0);
-      setCusto(Number(product.custo) || 0);
-      setDetail(product.description || "");
-      setFilial(filialLocked ? selectedFilial : product.filial_id);
-      setQuantidade(String(product.stock));
-      setCategoriaIdade(product.categoria_idade || "");
-      setGenero(product.genero || "");
-      setEstilo(product.estilo || "");
-      setCoresArmacao(parseCores(product.cor_armacao));
-      setCoresHaste(parseCores((product as any).cor_haste));
-      setMaterialAro(product.material_aro || "");
-      setMaterialHaste(product.material_haste || "");
-      setLensSize(product.lens_size ? String(product.lens_size) : "");
-      setBridgeSize(product.bridge_size ? String(product.bridge_size) : "");
-      setTempleSize(product.temple_size ? String(product.temple_size) : "");
-      setTipoLente(product.tipo_lente || "");
-      setPolarizado((product as any).polarizado || "");
-      setTipoHaste((product as any).tipo_haste || "");
-      setPonteArmacao((product as any).ponte_armacao || "");
-      setSubcategoriaAcessorio((product as any).subcategoria_acessorio || "");
-      setCategoriaAcessorio((product as any).categoria_acessorio || "");
-      setTipoAcessorio((product as any).tipo_acessorio || "");
-      setVariacaoAcessorio((product as any).variacao_acessorio || "");
-      setCoresAcessorioSel(parseCores((product as any).cor_acessorio));
-      setMaterialAcessorio((product as any).material_acessorio || "");
-      setTipoVenda((product as any).tipo_venda || "");
-      setNcm((product as any).ncm || "");
-      const cls = (product as any).classificacao || "";
-      setClassificacao(cls);
-      setClassificacaoMode(cls && !(CLASSIFICACOES as readonly string[]).includes(cls) ? "personalizado" : "predefinida");
-      setImagePreview(product.image_url || null);
-      setDuplicateInfo(null);
+      preencherFormulario(product);
+      if (filialLocked) setFilial(selectedFilial);
     } else {
       resetForm();
       // Aplicar presets vindos do fluxo de compra (novo produto)
@@ -254,6 +301,238 @@ export function ProductFormDialog({
     setLenteDiametro("");
     setDuplicateInfo(null);
   };
+
+  // Cópia de todos os campos, para desfazer o preenchimento automático se o usuário pedir.
+  const capturarFormulario = () => ({
+    classificacaoProduto,
+    cliponQtdLentes,
+    cliponLentes,
+    referencia,
+    name,
+    price,
+    custo,
+    detail,
+    filial,
+    quantidade,
+    imageFile,
+    imagePreview,
+    categoriaIdade,
+    genero,
+    estilo,
+    coresArmacao,
+    coresHaste,
+    materialAro,
+    materialHaste,
+    lensSize,
+    bridgeSize,
+    templeSize,
+    tipoLente,
+    polarizado,
+    tipoHaste,
+    ponteArmacao,
+    ncm,
+    classificacao,
+    classificacaoMode,
+    subcategoriaAcessorio,
+    categoriaAcessorio,
+    tipoAcessorio,
+    variacaoAcessorio,
+    coresAcessorioSel,
+    materialAcessorio,
+    tipoVenda,
+    variacaoRosca,
+    variacaoComprimento,
+    isPersonalizado,
+    acrescimoPersonalizado,
+    lenteSolarTipo,
+    lenteSolarCor,
+    lenteBase,
+    lenteIndice,
+    lenteTratamentos,
+    lenteEsferico,
+    lenteCilindrico,
+    lenteAdicao,
+    lenteDiametro,
+  });
+
+  const restaurarFormulario = (f: ReturnType<typeof capturarFormulario>) => {
+    setClassificacaoProduto(f.classificacaoProduto);
+    setCliponQtdLentes(f.cliponQtdLentes);
+    setCliponLentes(f.cliponLentes);
+    setReferencia(f.referencia);
+    setName(f.name);
+    setPrice(f.price);
+    setCusto(f.custo);
+    setDetail(f.detail);
+    setFilial(f.filial);
+    setQuantidade(f.quantidade);
+    setImageFile(f.imageFile);
+    setImagePreview(f.imagePreview);
+    setCategoriaIdade(f.categoriaIdade);
+    setGenero(f.genero);
+    setEstilo(f.estilo);
+    setCoresArmacao(f.coresArmacao);
+    setCoresHaste(f.coresHaste);
+    setMaterialAro(f.materialAro);
+    setMaterialHaste(f.materialHaste);
+    setLensSize(f.lensSize);
+    setBridgeSize(f.bridgeSize);
+    setTempleSize(f.templeSize);
+    setTipoLente(f.tipoLente);
+    setPolarizado(f.polarizado);
+    setTipoHaste(f.tipoHaste);
+    setPonteArmacao(f.ponteArmacao);
+    setNcm(f.ncm);
+    setClassificacao(f.classificacao);
+    setClassificacaoMode(f.classificacaoMode);
+    setSubcategoriaAcessorio(f.subcategoriaAcessorio);
+    setCategoriaAcessorio(f.categoriaAcessorio);
+    setTipoAcessorio(f.tipoAcessorio);
+    setVariacaoAcessorio(f.variacaoAcessorio);
+    setCoresAcessorioSel(f.coresAcessorioSel);
+    setMaterialAcessorio(f.materialAcessorio);
+    setTipoVenda(f.tipoVenda);
+    setVariacaoRosca(f.variacaoRosca);
+    setVariacaoComprimento(f.variacaoComprimento);
+    setIsPersonalizado(f.isPersonalizado);
+    setAcrescimoPersonalizado(f.acrescimoPersonalizado);
+    setLenteSolarTipo(f.lenteSolarTipo);
+    setLenteSolarCor(f.lenteSolarCor);
+    setLenteBase(f.lenteBase);
+    setLenteIndice(f.lenteIndice);
+    setLenteTratamentos(f.lenteTratamentos);
+    setLenteEsferico(f.lenteEsferico);
+    setLenteCilindrico(f.lenteCilindrico);
+    setLenteAdicao(f.lenteAdicao);
+    setLenteDiametro(f.lenteDiametro);
+    setDuplicateInfo(null);
+  };
+
+  const filialDaBusca = () => filialDaCompra || (filialLocked ? selectedFilial : filialDoUsuario.current);
+  /** Filial do formulário quando o cadastro volta a ser de um produto novo. */
+  const filialDoCadastroNovo = () => (filialLocked && !presetFilialId ? selectedFilial : filialDoUsuario.current);
+
+  /** A tela fica vermelha, recebe os dados da armação e passa a salvar nela. */
+  const vincularArmacao = (armacao: ArmacaoCadastrada) => {
+    if (!antesDoPreenchimento.current) antesDoPreenchimento.current = capturarFormulario();
+    geracaoFormulario.current += 1;
+    setPreparandoImagem(false);
+    resetForm();
+    preencherFormulario(armacao);
+    // Registrar o item de uma compra não soma estoque: a quantidade comprada precisa entrar aqui.
+    if (typeof presetQuantidade === "number") {
+      setQuantidade(String((Number(armacao.stock) || 0) + presetQuantidade));
+    }
+    setSituacao({ tipo: "existente", produto: armacao });
+  };
+
+  /** Volta para a peça que já está na tela sem preencher de novo, o que apagaria as edições. */
+  const retomarArmacao = (armacao: ArmacaoCadastrada) => {
+    setFilial(armacao.filial_id);
+    setSituacao({ tipo: "existente", produto: armacao });
+  };
+
+  /** Peça cujos dados estão na tela por preenchimento automático. */
+  const armacaoNaTela = situacao.tipo === "existente" ? situacao.produto
+    : situacao.tipo === "nova" ? null : situacao.anterior;
+
+  const aplicarResultado = (lista: ArmacaoCadastrada[], pedido: PedidoArmacao) => {
+    if (lista.length === 0) {
+      // Há dados de outra peça na tela: quem decide se eles ficam é o usuário.
+      setSituacao(armacaoNaTela ? { tipo: "pergunta", anterior: armacaoNaTela } : { tipo: "nova" });
+      return;
+    }
+    if (pedido.filial === "all") {
+      setSituacao({ tipo: "escolha", opcoes: lista, anterior: armacaoNaTela });
+      return;
+    }
+    const mesma = lista.find((a) => a.id === armacaoNaTela?.id);
+    if (mesma) retomarArmacao(armacaoNaTela!);
+    else vincularArmacao(lista[0]); // com a filial vazia e várias encontradas, vale a primeira
+  };
+
+  const escolherFilialDaArmacao = (armacao: ArmacaoCadastrada) => {
+    if (armacao.id === armacaoNaTela?.id) retomarArmacao(armacaoNaTela);
+    else vincularArmacao(armacao);
+  };
+
+  const confirmarArmacao = (
+    origem: OrigemConfirmacao,
+    valores: { classificacao?: string; filial?: string } = {},
+  ) => {
+    if (!open || product || isAcessorio) return;
+    void armacoes.confirmar({
+      codigo: referencia,
+      classificacao: valores.classificacao ?? classificacao,
+      filial: valores.filial ?? filialDaBusca(),
+    }, origem);
+  };
+
+  const confirmarArmacaoComEnter = (e: React.KeyboardEvent) => {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    if (!e.repeat) confirmarArmacao("enter");
+  };
+
+  /** "Manter os dados": os campos ficam, mas o cadastro volta a ser de um produto novo. */
+  const manterDadosDaAnterior = async () => {
+    if (situacao.tipo !== "pergunta") return;
+    const antes = antesDoPreenchimento.current;
+    const urlAnterior = !imageFile && imagePreview === situacao.anterior.image_url ? imagePreview : null;
+    antesDoPreenchimento.current = null;
+    setSituacao({ tipo: "nova" });
+    setFilial(filialDoCadastroNovo());
+    // Não passam para o produto novo: o estoque (criaria unidades que não existem) e o modelo,
+    // que não aparece no cadastro de armação e costuma ser o código da peça anterior.
+    if (antes) {
+      setQuantidade(antes.quantidade);
+      setName(antes.name);
+    }
+    if (!urlAnterior) return;
+
+    // A imagem vira um arquivo novo para o rodapé (nome e classificação) ser refeito ao salvar.
+    const geracao = ++geracaoFormulario.current;
+    setPreparandoImagem(true);
+    try {
+      const resposta = await fetch(urlAnterior);
+      if (!resposta.ok) throw new Error(`HTTP ${resposta.status}`);
+      const blob = await resposta.blob();
+      if (geracao !== geracaoFormulario.current) return;
+      const extensao = blob.type === "image/png" ? "png" : "jpg";
+      setImageFile((atual) => atual ?? new File([blob], `peca-anterior.${extensao}`, { type: blob.type }));
+    } catch {
+      if (geracao !== geracaoFormulario.current) return;
+      setImagePreview(null);
+      toast.error("Não foi possível aproveitar a imagem da peça anterior. Adicione a imagem novamente.");
+    }
+    setPreparandoImagem(false);
+  };
+
+  /** "Não manter": volta ao que o usuário tinha, preservando o código e a classificação atuais. */
+  const descartarDadosDaAnterior = () => {
+    const antes = antesDoPreenchimento.current;
+    if (antes) {
+      restaurarFormulario({
+        ...antes,
+        referencia, classificacao, classificacaoMode,
+        filial: filialDoCadastroNovo(),
+      });
+    }
+    antesDoPreenchimento.current = null;
+    setSituacao({ tipo: "nova" });
+  };
+
+  const mesmaChave = (a: string, b: string) => normalizarChaveArmacao(a) === normalizarChaveArmacao(b);
+  /** O formulário já não corresponde à peça vinculada: salvar agora alteraria a peça errada. */
+  const naoConfirmado = !!vinculado && (
+    !mesmaChave(referencia, vinculado.referencia) ||
+    !mesmaChave(classificacao, vinculado.classificacao) ||
+    filial !== vinculado.filial_id
+  );
+  const podeEditar = hasPermission('produtos', 'edit');
+  const telaVermelha = situacao.tipo === "existente" || situacao.tipo === "escolha";
+  const salvarBloqueado = preparandoImagem || situacao.tipo === "escolha" || situacao.tipo === "pergunta" ||
+    (!!vinculado && (naoConfirmado || !podeEditar));
 
   // Build a legacy-compat subcategoria string from hierarchical fields
   const buildSubcategoria = () => {
@@ -341,6 +620,7 @@ export function ProductFormDialog({
   };
 
   const handleSave = async () => {
+    if (salvarBloqueado) return;
     if (!classificacaoProduto) { toast.error("Selecione a classificação do produto"); return; }
     if (!isAcessorio && !referencia.trim()) { toast.error("Informe o código da peça"); return; }
     if (isAcessorio && !name.trim()) { toast.error("Informe o nome do acessório"); return; }
@@ -348,6 +628,12 @@ export function ProductFormDialog({
     if (!price || price <= 0) { toast.error("Informe um preço válido"); return; }
     if (!filial) { toast.error("Selecione uma filial"); return; }
     if (!/^\d{8}$/.test(ncm)) { toast.error("Informe um NCM válido com 8 dígitos numéricos"); return; }
+    // Só grava a personalização quando a opção está visível para a categoria/tipo escolhidos.
+    const personalizadoGravado = isAcessorio && isPersonalizado && isPersonalizavel(categoriaAcessorio, tipoAcessorio);
+    if (personalizadoGravado && !(acrescimoPersonalizado > 0)) {
+      toast.error("Informe o acréscimo por unidade da personalização");
+      return;
+    }
 
     const effectiveReferencia = isAcessorio ? ncm : referencia.trim();
     const effectiveClassificacao = isAcessorio ? "" : classificacao;
@@ -400,7 +686,7 @@ export function ProductFormDialog({
           .eq("filial_id", fId)
           .eq("is_acessorio", false)
           .maybeSingle();
-        if (existing && (!isEditing || existing.id !== product?.id)) {
+        if (existing && (!isEditing || existing.id !== produtoAtual?.id)) {
           toast.error("Este produto já está cadastrado no sistema.");
           return;
         }
@@ -414,7 +700,7 @@ export function ProductFormDialog({
           .eq("hash_produto", hash)
           .eq("filial_id", fId)
           .limit(1);
-        if (isEditing && product?.id) q = q.neq("id", product.id);
+        if (produtoAtual?.id) q = q.neq("id", produtoAtual.id);
         const { data: rows } = await q;
         const existing = rows?.[0];
         if (existing) {
@@ -431,7 +717,7 @@ export function ProductFormDialog({
 
     setSaving(true);
     try {
-      let imageUrl = isEditing ? (product?.image_url || "") : "";
+      let imageUrl = produtoAtual?.image_url || "";
       if (imageFile) {
         imageUrl = await uploadImage(imageFile, effectiveModelName, effectiveClassificacao, { haste: Number(templeSize) || 0, lente: Number(lensSize) || 0, ponte: Number(bridgeSize) || 0 });
       }
@@ -488,6 +774,8 @@ export function ProductFormDialog({
         hash_produto: hash,
         ncm,
         stock: qty,
+        personalizado: personalizadoGravado,
+        acrescimo_personalizado: personalizadoGravado ? acrescimoPersonalizado : 0,
         ...accessoryFields,
       });
 
@@ -496,12 +784,14 @@ export function ProductFormDialog({
       if (isEditing) {
         const { error } = await supabase.rpc("salvar_produto", {
           _dados: buildBaseData() as never,
-          _produto_id: product!.id,
+          _produto_id: produtoAtual!.id,
           _quantidade: qty,
         });
         if (error) throw new Error(error.message);
 
         toast.success("Produto atualizado com sucesso!");
+        // No fluxo de compra, o item pendente passa a apontar para a armação que já existia.
+        if (vinculado) onSaved?.([vinculado.id]);
       } else {
         const targetFilials = filial === "all" ? ["1", "2", "3"] : [filial];
 
@@ -524,6 +814,7 @@ export function ProductFormDialog({
         onSaved?.(created.map((c) => c.id));
       }
 
+      esquecerArmacao();
       resetForm();
       onOpenChange(false);
     } catch (err: any) {
@@ -542,14 +833,28 @@ export function ProductFormDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
+      <DialogContent
+        data-armacao-existente={telaVermelha || undefined}
+        className={`sm:max-w-lg max-h-[90vh] overflow-y-auto ${telaVermelha ? "border-4 border-red-600 bg-red-100 dark:bg-red-950" : ""}`}
+      >
         <DialogHeader>
           <DialogTitle>{isEditing ? "Editar Produto" : "Novo Produto"}</DialogTitle>
         </DialogHeader>
 
         <div className="space-y-4">
+          <AvisoArmacaoExistente
+            situacao={situacao}
+            nomeFilial={(id) => filiais.find(f => f.id === id)?.name || `Filial ${id}`}
+            podeEditar={podeEditar}
+            naoConfirmado={naoConfirmado}
+            quantidadeCompra={presetQuantidade}
+            onEscolher={escolherFilialDaArmacao}
+            onManter={manterDadosDaAnterior}
+            onDescartar={descartarDadosDaAnterior}
+          />
+
           {/* Duplicate Detection Banner */}
-          {duplicateInfo && (
+          {duplicateInfo && !telaVermelha && (
             <div className="rounded-lg border border-destructive/50 bg-destructive/10 p-3 flex items-start gap-2">
               <AlertCircle className="h-4 w-4 text-destructive shrink-0 mt-0.5" />
               <p className="text-caption text-destructive">{duplicateInfo}</p>
@@ -561,12 +866,13 @@ export function ProductFormDialog({
             <Label className="font-medium">Classificação do Produto *</Label>
             <Select value={classificacaoProduto} onValueChange={(v) => {
               setClassificacaoProduto(v as ClassificacaoProduto);
+              if (v === "Acessório") esquecerArmacao();
               if (v !== "Clip-on") { setCliponQtdLentes(0); setCliponLentes([]); }
               if (v === "Receituário") { setTipoLente(""); setPolarizado(""); }
             }}>
               <SelectTrigger className="mt-1.5"><SelectValue placeholder="Selecione a classificação" /></SelectTrigger>
               <SelectContent>
-                {CLASSIFICACOES_PRODUTO.map(c => <SelectItem key={c} value={c}>{c}</SelectItem>)}
+                {CLASSIFICACOES_PRODUTO.filter(c => !(vinculado && c === "Acessório")).map(c => <SelectItem key={c} value={c}>{c}</SelectItem>)}
               </SelectContent>
             </Select>
           </div>
@@ -598,19 +904,29 @@ export function ProductFormDialog({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <Label htmlFor="referencia">Código da peça *</Label>
-                  <Input id="referencia" value={referencia} onChange={(e) => setReferencia(e.target.value)} placeholder="Ex: ISA2387" className="mt-1.5" />
+                  <Input
+                    id="referencia"
+                    value={referencia}
+                    onChange={(e) => { setReferencia(e.target.value); reiniciarBusca(); }}
+                    onKeyDown={confirmarArmacaoComEnter}
+                    onBlur={() => confirmarArmacao("auto")}
+                    placeholder="Ex: ISA2387"
+                    className="mt-1.5"
+                  />
                 </div>
                 <div>
                   <Label>Classificação *</Label>
                   <Select
                     value={classificacaoMode === "personalizado" ? CLASSIFICACAO_PERSONALIZADO : classificacao}
                     onValueChange={(v) => {
+                      reiniciarBusca();
                       if (v === CLASSIFICACAO_PERSONALIZADO) {
                         setClassificacaoMode("personalizado");
                         setClassificacao("");
                       } else {
                         setClassificacaoMode("predefinida");
                         setClassificacao(v);
+                        confirmarArmacao("auto", { classificacao: v });
                       }
                     }}
                   >
@@ -624,7 +940,9 @@ export function ProductFormDialog({
                       className="mt-2"
                       placeholder="Ex: Vermelho Cristal, Azul Translúcido"
                       value={classificacao}
-                      onChange={(e) => setClassificacao(e.target.value)}
+                      onChange={(e) => { setClassificacao(e.target.value); reiniciarBusca(); }}
+                      onKeyDown={confirmarArmacaoComEnter}
+                      onBlur={() => confirmarArmacao("auto")}
                       maxLength={60}
                     />
                   )}
@@ -681,10 +999,10 @@ export function ProductFormDialog({
                 )}
               </div>
             </div>
-            {isEditing && product && (
+            {produtoAtual && (
               <div>
                 <Label className="text-muted-foreground">Código de barras</Label>
-                <Input value={product.barcode} disabled className="mt-1.5 bg-muted" />
+                <Input value={produtoAtual.barcode} disabled className="mt-1.5 bg-muted" />
               </div>
             )}
             {!isEditing && (
@@ -1080,8 +1398,8 @@ export function ProductFormDialog({
                 );
               })()}
 
-              {/* Estojos: Personalizado toggle + acréscimo */}
-              {isPersonalizavel(categoriaAcessorio) && (
+              {/* Personalizado: opção + acréscimo cobrado no PDV */}
+              {isPersonalizavel(categoriaAcessorio, tipoAcessorio) && (
                 <div className="space-y-2 p-3 rounded-md bg-secondary/30">
                   <div className="flex items-center gap-2">
                     <Switch checked={isPersonalizado} onCheckedChange={setIsPersonalizado} />
@@ -1091,6 +1409,7 @@ export function ProductFormDialog({
                     <div>
                       <Label>Acréscimo por unidade (R$)</Label>
                       <CurrencyInput value={acrescimoPersonalizado} onValueChange={setAcrescimoPersonalizado} placeholder="0,00" className="mt-1.5" />
+                      <p className="text-caption text-muted-foreground mt-1">Cobrado no PDV quando você marcar o item como personalizado na venda.</p>
                     </div>
                   )}
                 </div>
@@ -1312,7 +1631,12 @@ export function ProductFormDialog({
                 <p className="text-[11px] text-muted-foreground mt-1">Filial definida pelo contexto atual. Selecione "Todas" para escolher outra.</p>
               </div>
             ) : (
-              <Select value={filial} onValueChange={setFilial}>
+              <Select value={filial} onValueChange={(v) => {
+                setFilial(v);
+                filialDoUsuario.current = v;
+                reiniciarBusca();
+                confirmarArmacao("auto", { filial: filialDaCompra || v });
+              }}>
                 <SelectTrigger className="mt-1.5">
                   <SelectValue placeholder="Selecione a filial" />
                 </SelectTrigger>
@@ -1320,7 +1644,7 @@ export function ProductFormDialog({
                   <SelectItem value="1">Filial 1</SelectItem>
                   <SelectItem value="2">Filial 2</SelectItem>
                   <SelectItem value="3">Filial 3</SelectItem>
-                  {!isEditing && <SelectItem value="all">Todas as Filiais</SelectItem>}
+                  {!product && <SelectItem value="all">Todas as Filiais</SelectItem>}
                 </SelectContent>
               </Select>
             )}
@@ -1329,7 +1653,7 @@ export function ProductFormDialog({
 
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>Cancelar</Button>
-          <Button onClick={handleSave} disabled={saving || (!!duplicateInfo && !isEditing)}>
+          <Button onClick={handleSave} disabled={saving || salvarBloqueado || (!!duplicateInfo && !isEditing)}>
             {saving && <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />}
             {isEditing ? "Salvar" : "Cadastrar"}
           </Button>

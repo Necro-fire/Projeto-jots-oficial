@@ -18,6 +18,8 @@ export interface ItemDoCarrinho<P extends ProdutoDoDesconto = ProdutoDoDesconto>
 export interface AlocacaoDesconto {
   discountedPrice: number;
   ruleLabel: string;
+  /** Regras aplicadas ao item, na ordem; o banco refaz a conta com esta lista. */
+  regraIds: string[];
 }
 
 const centavos = (v: number) => Math.round(v * 100) / 100;
@@ -46,23 +48,17 @@ export function regrasAplicaveis(items: ItemDoCarrinho[], rules: DescontoAtacado
   });
 }
 
-/**
- * Ordem em que os descontos se acumulam no mesmo item:
- * percentuais primeiro (maior % antes), depois os valores fixos (maior valor antes).
- */
-export function ordenarRegras(rules: DescontoAtacado[]): DescontoAtacado[] {
-  const rank = (r: DescontoAtacado) => (r.tipo_valor === "percentual" ? 0 : 1);
-  return [...rules].sort((a, b) =>
-    rank(a) - rank(b) || b.valor_desconto - a.valor_desconto || a.id.localeCompare(b.id));
-}
-
 const textoDaRegra = (r: DescontoAtacado) =>
   r.tipo_valor === "percentual" ? `-${r.valor_desconto}%` : `-R$${r.valor_desconto.toFixed(2)}`;
 
-/** Aplica as regras em sequência sobre um preço. Nunca fica abaixo de zero; arredonda a centavos a cada passo. */
+/**
+ * Aplica as regras sobre um preço, na ordem da lista (a ordem em que o usuário as escolheu).
+ * Nunca fica abaixo de zero; arredonda a centavos a cada passo.
+ * A função `criar_venda` do banco repete esta conta.
+ */
 export function aplicarRegrasAoPreco(preco: number, rules: DescontoAtacado[]): number {
   let atual = centavos(preco);
-  for (const r of ordenarRegras(rules)) {
+  for (const r of rules) {
     atual = r.tipo_valor === "percentual"
       ? atual * (1 - r.valor_desconto / 100)
       : atual - r.valor_desconto;
@@ -73,7 +69,7 @@ export function aplicarRegrasAoPreco(preco: number, rules: DescontoAtacado[]): n
 
 /**
  * Preço com desconto de cada item do carrinho. Cada regra marcada vale para todos os itens que ela cobre
- * e, quando mais de uma cobre o mesmo item, os descontos se acumulam (ver `ordenarRegras`).
+ * e, quando mais de uma cobre o mesmo item, os descontos se acumulam na ordem de `selecionadas`.
  * Itens que nenhuma regra marcada cobre ficam fora do resultado (sem desconto).
  */
 export function alocarDescontos(items: ItemDoCarrinho[], selecionadas: DescontoAtacado[]): Map<string, AlocacaoDesconto> {
@@ -83,7 +79,8 @@ export function alocarDescontos(items: ItemDoCarrinho[], selecionadas: DescontoA
     if (regras.length === 0) continue;
     alocacao.set(item.cartId, {
       discountedPrice: aplicarRegrasAoPreco(Number(item.product.retail_price), regras),
-      ruleLabel: `Atacado ${ordenarRegras(regras).map(textoDaRegra).join(" + ")}`,
+      ruleLabel: `Atacado ${regras.map(textoDaRegra).join(" + ")}`,
+      regraIds: regras.map(r => r.id),
     });
   }
   return alocacao;
