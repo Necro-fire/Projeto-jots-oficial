@@ -40,6 +40,19 @@ export interface DbProduct {
   /** Aceita personalização; o acréscimo é cobrado no PDV quando a venda é marcada. */
   personalizado?: boolean;
   acrescimo_personalizado?: number;
+  // Colunas de classificação do produto (nem sempre presentes em selects parciais).
+  cor_haste?: string;
+  polarizado?: string;
+  tipo_haste?: string;
+  ponte_armacao?: string;
+  categoria_acessorio?: string;
+  tipo_acessorio?: string;
+  variacao_acessorio?: string;
+  cor_acessorio?: string;
+  material_acessorio?: string;
+  tipo_venda?: string;
+  ncm?: string;
+  classificacao?: string;
 }
 
 export interface DbClient {

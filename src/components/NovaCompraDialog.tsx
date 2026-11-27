@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -75,6 +75,9 @@ export function NovaCompraDialog({ open, onOpenChange, onSuccess, fornecedorIdPr
   // Pós-venda: fila de cadastro de produtos pendentes
   const [pendingQueue, setPendingQueue] = useState<ItemCompra[]>([]);
   const [currentPending, setCurrentPending] = useState<ItemCompra | null>(null);
+  // Verdadeiro enquanto um pendente salvo está sendo vinculado. O ProductFormDialog fecha
+  // logo após salvar; esse fechamento não pode ser tratado como "pulou o pendente".
+  const pendenteSalvoRef = useRef(false);
   const [compraIdSalva, setCompraIdSalva] = useState<string | null>(null);
 
   const selectedFornecedor = useMemo(
@@ -264,6 +267,7 @@ export function NovaCompraDialog({ open, onOpenChange, onSuccess, fornecedorIdPr
   /** Chamado pelo ProductFormDialog após cadastrar um produto pendente. */
   const handlePendingSaved = async (produtoIds: string[]) => {
     if (!currentPending || !compraIdSalva) return;
+    pendenteSalvoRef.current = true;
 
     try {
       // Para cada produto criado (1 ou múltiplas filiais), vincula ao fornecedor.
@@ -312,10 +316,14 @@ export function NovaCompraDialog({ open, onOpenChange, onSuccess, fornecedorIdPr
       }
     } catch (err: any) {
       toast.error("Erro ao processar produto cadastrado: " + (err.message || ""));
+    } finally {
+      pendenteSalvoRef.current = false;
     }
   };
 
   const handleSkipPending = () => {
+    // Fechamento logo após salvar: o pendente já está sendo tratado em handlePendingSaved.
+    if (pendenteSalvoRef.current) return;
     // Usuário fechou o cadastro sem salvar — pula este pendente
     const restante = pendingQueue.slice(1);
     setPendingQueue(restante);
