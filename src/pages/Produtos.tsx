@@ -41,9 +41,10 @@ export default function Produtos() {
 
   const getFilialName = (filialId: string) => filiais.find(f => f.id === filialId)?.name || filialId;
 
+  const canFilterCost = hasPermission('produtos', 'view_cost');
   const filtered = useMemo(
-    () => sortProducts(applyProductFilters(products, filters), filters.ordenacao),
-    [products, filters],
+    () => sortProducts(applyProductFilters(products, filters, { canFilterCost }), filters.ordenacao),
+    [products, filters, canFilterCost],
   );
 
   // Monta os cartões aos poucos: trocar de filial/filtro não remonta milhares de itens de uma vez.

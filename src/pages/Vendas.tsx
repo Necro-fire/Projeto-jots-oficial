@@ -1,4 +1,5 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
+import { supabase } from "@/integrations/supabase/client";
 import { useSearchParams } from "react-router-dom";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
@@ -13,7 +14,7 @@ import { FilialSelector } from "@/components/FilialSelector";
 import { DateRangeFilter, useDateRangeFilter, filterByDateRange } from "@/components/DateRangeFilter";
 import { VendaDetailDialog } from "@/components/VendaDetailDialog";
 import { CupomFiscalDialog } from "@/components/CupomFiscalDialog";
-import { useVendas, historyDaysFor, type DbVenda } from "@/hooks/useSupabaseData";
+import { useVendas, useClients, historyDaysFor, type DbVenda } from "@/hooks/useSupabaseData";
 import { useNotasFiscais } from "@/hooks/useNotasFiscais";
 import { useVendaPagamentos } from "@/hooks/useVendaPagamentos";
 import { useAuth } from "@/contexts/AuthContext";
@@ -22,6 +23,11 @@ import { toast } from "sonner";
 import { distributeAmountInCents, parsePaymentDisplay, parseSplitPaymentDisplay, formatCurrency } from "@/lib/paymentUtils";
 import { buildCupomFromVendaId } from "@/lib/cupomFiscalUtils";
 import type { CupomFiscalData } from "@/components/CupomFiscal";
+
+/** Minúsculas e sem acento, para a busca ignorar "José" x "jose". */
+function normalizeText(s: string): string {
+  return s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").trim();
+}
 
 function getPaymentIcon(method: string) {
   const key = method.toLowerCase();
@@ -86,16 +92,66 @@ export default function Vendas() {
     }
   };
 
+  // Vendas que contêm uma peça cujo código bate com a busca. Os itens não ficam carregados
+  // na tela: consulta o banco (com debounce) só quando há texto a pesquisar.
+  const [vendaIdsPorPeca, setVendaIdsPorPeca] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    const term = search.trim();
+    if (term.length < 2) {
+      setVendaIdsPorPeca(new Set());
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      // Escapa curingas do LIKE para o texto ser buscado literalmente.
+      const safe = term.replace(/[\\%_]/g, (c) => `\\${c}`);
+      const ids = new Set<string>();
+      for (let page = 0; page < 20; page++) {
+        const { data, error } = await (supabase as any)
+          .from("venda_items")
+          .select("venda_id")
+          .ilike("product_code", `%${safe}%`)
+          .range(page * 1000, page * 1000 + 999);
+        if (cancelled) return;
+        if (error || !data) break;
+        for (const row of data) ids.add(row.venda_id);
+        if (data.length < 1000) break;
+      }
+      if (!cancelled) setVendaIdsPorPeca(ids);
+    }, 300);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [search]);
+
+  // A venda guarda só o nome da loja; a busca também olha o cadastro do cliente
+  // (responsável, nome fantasia, CPF/CNPJ) pelo client_id.
+  const { data: clientes } = useClients();
+  const clientesPorId = useMemo(() => new Map(clientes.map((c) => [c.id, c])), [clientes]);
+
   const filtered = useMemo(() => {
     let result = [...rangeSales];
     if (search.trim()) {
-      const q = search.trim().toLowerCase();
-      result = result.filter(
-        (s) =>
-          (s.sale_code || '').toLowerCase().includes(q) ||
+      const q = normalizeText(search);
+      const qDigits = search.replace(/\D/g, "");
+      result = result.filter((s) => {
+        if (
+          normalizeText(s.sale_code || "").includes(q) ||
           String(s.number).includes(q) ||
-          s.client_name.toLowerCase().includes(q)
-      );
+          normalizeText(s.client_name || "").includes(q) ||
+          vendaIdsPorPeca.has(s.id)
+        ) return true;
+        const c = s.client_id ? clientesPorId.get(s.client_id) : undefined;
+        if (!c) return false;
+        return (
+          normalizeText(c.store_name || "").includes(q) ||
+          normalizeText(c.responsible_name || "").includes(q) ||
+          normalizeText(c.nome_fantasia || "").includes(q) ||
+          (qDigits.length >= 3 &&
+            ((c.cnpj || "").replace(/\D/g, "").includes(qDigits) || (c.cpf || "").replace(/\D/g, "").includes(qDigits)))
+        );
+      });
     }
     if (statusFilter !== "all") {
       result = result.filter(s => s.status === statusFilter);
@@ -107,7 +163,7 @@ export default function Vendas() {
       result = result.filter(s => s.payment_method.toLowerCase().includes(paymentFilter));
     }
     return result.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
-  }, [rangeSales, search, statusFilter, boletoFilter, paymentFilter]);
+  }, [rangeSales, search, vendaIdsPorPeca, clientesPorId, statusFilter, boletoFilter, paymentFilter]);
 
   const totalRevenue = filtered.reduce((acc, s) => acc + Number(s.total), 0);
 
@@ -144,7 +200,7 @@ export default function Vendas() {
           <div className="relative max-w-sm flex-1">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
             <Input
-              placeholder="Buscar por código ou cliente..."
+              placeholder="Buscar por venda, cliente ou código da peça..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="pl-9 h-9"
@@ -272,7 +328,7 @@ export default function Vendas() {
                           )
                         )}
                       </div>
-                      <p className="text-caption text-muted-foreground">{sale.client_name || "Cliente avulso"}</p>
+                      <p className="text-caption text-muted-foreground">{sale.client_name || (sale.client_id && clientesPorId.get(sale.client_id)?.store_name) || "Cliente avulso"}</p>
                     </div>
                   </div>
                   <div className="text-right flex items-center gap-2">

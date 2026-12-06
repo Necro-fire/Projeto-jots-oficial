@@ -85,7 +85,11 @@ export default function Estoque() {
     }
   }, [searchParams]);
 
-  const filtered = useMemo(() => applyProductFilters(products, filters), [products, filters]);
+  const canFilterCost = hasPermission('produtos', 'view_cost');
+  const filtered = useMemo(
+    () => applyProductFilters(products, filters, { canFilterCost }),
+    [products, filters, canFilterCost],
+  );
 
   const totalStock = filtered.reduce((acc, p) => acc + p.stock, 0);
   const counts = useMemo(() => {

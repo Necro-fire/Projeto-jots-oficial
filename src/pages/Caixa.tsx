@@ -37,6 +37,21 @@ const FORMAS_PAGAMENTO = [
   { value: "credito", label: "Cartão Crédito", icon: CreditCard },
 ];
 
+/**
+ * As vendas gravam a forma de pagamento como texto livre ("Cartão de Crédito 3x",
+ * "Cartão 2x", "Débito", "Boleto 3x/30d"), enquanto as movimentações manuais usam
+ * as chaves de FORMAS_PAGAMENTO. Normaliza ambos para a chave da categoria.
+ */
+function categoriaForma(forma: string | null | undefined): string {
+  const f = (forma || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").trim();
+  if (f.includes("dinheiro")) return "dinheiro";
+  if (f.includes("pix")) return "pix";
+  if (f.includes("debito")) return "debito";
+  if (f.includes("credito") || f.includes("cartao")) return "credito";
+  if (f.includes("boleto")) return "boleto";
+  return f || "outros";
+}
+
 function formatCurrency(v: number) {
   return v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 }
@@ -98,7 +113,8 @@ export default function Caixa() {
       }
 
       if (m.tipo === "venda" || m.tipo === "reforco" || m.tipo === "entrada" || m.tipo === "cancelamento" || m.tipo === "cancelamento_item" || m.tipo === "reversao_cancelamento") {
-        porForma[m.forma_pagamento] = (porForma[m.forma_pagamento] || 0) + m.valor;
+        const cat = categoriaForma(m.forma_pagamento);
+        porForma[cat] = (porForma[cat] || 0) + m.valor;
       }
     }
 
@@ -301,7 +317,12 @@ export default function Caixa() {
                     </CardHeader>
                     <CardContent className="p-4 pt-0">
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                        {FORMAS_PAGAMENTO.map(fp => {
+                        {[
+                          ...FORMAS_PAGAMENTO,
+                          ...Object.keys(summary.porForma)
+                            .filter(k => !FORMAS_PAGAMENTO.some(f => f.value === k) && summary.porForma[k] !== 0)
+                            .map(k => ({ value: k, label: k === "boleto" ? "Boleto" : k.charAt(0).toUpperCase() + k.slice(1), icon: DollarSign })),
+                        ].map(fp => {
                           const val = summary.porForma[fp.value] || 0;
                           const Icon = fp.icon;
                           return (

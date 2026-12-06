@@ -105,6 +105,32 @@ describe("applyProductFilters — correções", () => {
   });
 });
 
+describe("applyProductFilters — faixa de custo (permissão produtos.view_cost)", () => {
+  const list = [
+    frame({ model: "Barato", custo: 20 }),
+    frame({ model: "Médio", custo: 60 }),
+    frame({ model: "Caro", custo: 120 }),
+  ];
+
+  it("com permissão filtra por mínimo, máximo e faixa", () => {
+    const opt = { canFilterCost: true };
+    expect(names(applyProductFilters(list, withFilters({ costMin: "60" }), opt))).toEqual(["Médio", "Caro"]);
+    expect(names(applyProductFilters(list, withFilters({ costMax: "60" }), opt))).toEqual(["Barato", "Médio"]);
+    expect(names(applyProductFilters(list, withFilters({ costMin: "30", costMax: "100" }), opt))).toEqual(["Médio"]);
+  });
+
+  it("sem permissão a faixa de custo é ignorada", () => {
+    expect(applyProductFilters(list, withFilters({ costMin: "100" }))).toHaveLength(3);
+    expect(applyProductFilters(list, withFilters({ costMin: "100" }), { canFilterCost: false })).toHaveLength(3);
+  });
+
+  it("só conta como filtro ativo com permissão", () => {
+    const f = withFilters({ costMin: "10", costMax: "50" });
+    expect(countActiveFilters(f, { canFilterCost: true })).toBe(2);
+    expect(countActiveFilters(f)).toBe(0);
+  });
+});
+
 describe("getStockLevel", () => {
   it("sem mínimo configurado só há normal e esgotado", () => {
     expect(getStockLevel(0, 0)).toBe("out_of_stock");

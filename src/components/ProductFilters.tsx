@@ -11,6 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Separator } from "@/components/ui/separator";
 import { useFilial } from "@/contexts/FilialContext";
+import { useAuth } from "@/contexts/AuthContext";
 import { cn } from "@/lib/utils";
 import { normalizeSearchText } from "@/lib/productSearch";
 import {
@@ -220,11 +221,15 @@ interface ProductFiltersProps {
 export function ProductFilters({ filters, onChange, products = [], showSort = false }: ProductFiltersProps) {
   const { selectedFilial, filiais } = useFilial();
   const filialLocked = selectedFilial !== "all";
+  // Filtrar por custo exige a mesma permissão de ver o custo do produto.
+  const { hasPermission } = useAuth();
+  const canFilterCost = hasPermission("produtos", "view_cost");
   const [draft, setDraft] = useState<ProductFilterValues>({ ...filters });
   const [open, setOpen] = useState(false);
   const [priceError, setPriceError] = useState("");
+  const [costError, setCostError] = useState("");
 
-  const activeCount = countActiveFilters(filters, { ignoreFilial: filialLocked });
+  const activeCount = countActiveFilters(filters, { ignoreFilial: filialLocked, canFilterCost });
   const showAccessoryFilters = draft.tipoItem === "acessorio" || draft.tipoItem === "all";
   const showFrameFilters = draft.tipoItem === "normal" || draft.tipoItem === "all";
 
@@ -232,6 +237,11 @@ export function ProductFilters({ filters, onChange, products = [], showSort = fa
   useEffect(() => {
     if (filialLocked && filters.filial.length > 0) onChange({ ...filters, filial: [] });
   }, [filialLocked, filters, onChange]);
+
+  // Faixa de custo guardada de antes não pode ficar valendo sem a permissão.
+  useEffect(() => {
+    if (!canFilterCost && (filters.costMin || filters.costMax)) onChange({ ...filters, costMin: "", costMax: "" });
+  }, [canFilterCost, filters, onChange]);
 
   const activeProducts = useMemo(() => products.filter(p => p.status !== "inativo"), [products]);
 
@@ -302,21 +312,32 @@ export function ProductFilters({ filters, onChange, products = [], showSort = fa
       return false;
     }
     setPriceError("");
+    if (canFilterCost && d.costMin && d.costMax && Number(d.costMin) > Number(d.costMax)) {
+      setCostError("Custo mínimo não pode ser maior que o máximo");
+      return false;
+    }
+    setCostError("");
     return true;
   };
 
   const effectiveDraft = useMemo<ProductFilterValues>(
-    () => ({ ...draft, search: filters.search, filial: filialLocked ? [] : draft.filial }),
-    [draft, filters.search, filialLocked],
+    () => ({
+      ...draft,
+      search: filters.search,
+      filial: filialLocked ? [] : draft.filial,
+      costMin: canFilterCost ? draft.costMin : "",
+      costMax: canFilterCost ? draft.costMax : "",
+    }),
+    [draft, filters.search, filialLocked, canFilterCost],
   );
 
   // Quantos produtos o filtro em edição retornaria (mostrado no botão Aplicar).
   const previewCount = useMemo(
-    () => (open && products.length > 0 ? applyProductFilters(products, effectiveDraft).length : null),
-    [open, products, effectiveDraft],
+    () => (open && products.length > 0 ? applyProductFilters(products, effectiveDraft, { canFilterCost }).length : null),
+    [open, products, effectiveDraft, canFilterCost],
   );
 
-  const draftActiveCount = countActiveFilters(effectiveDraft, { ignoreFilial: filialLocked });
+  const draftActiveCount = countActiveFilters(effectiveDraft, { ignoreFilial: filialLocked, canFilterCost });
 
   const handleApply = () => {
     if (!validate(draft)) return;
@@ -329,6 +350,7 @@ export function ProductFilters({ filters, onChange, products = [], showSort = fa
     const cleared = { ...createEmptyFilters(), search: filters.search, ordenacao: filters.ordenacao };
     setDraft(cleared);
     setPriceError("");
+    setCostError("");
     onChange(cleared);
     setOpen(false);
   };
@@ -408,6 +430,8 @@ export function ProductFilters({ filters, onChange, products = [], showSort = fa
   }
   if (filters.priceMin) extraChips.push({ id: "priceMin", text: `Preço ≥ R$ ${filters.priceMin}`, remove: () => onChange({ ...filters, priceMin: "" }) });
   if (filters.priceMax) extraChips.push({ id: "priceMax", text: `Preço ≤ R$ ${filters.priceMax}`, remove: () => onChange({ ...filters, priceMax: "" }) });
+  if (canFilterCost && filters.costMin) extraChips.push({ id: "costMin", text: `Custo ≥ R$ ${filters.costMin}`, remove: () => onChange({ ...filters, costMin: "" }) });
+  if (canFilterCost && filters.costMax) extraChips.push({ id: "costMax", text: `Custo ≤ R$ ${filters.costMax}`, remove: () => onChange({ ...filters, costMax: "" }) });
   const allChips = [...extraChips, ...chips];
 
   return (
@@ -439,7 +463,7 @@ export function ProductFilters({ filters, onChange, products = [], showSort = fa
         Pesquisa rápida
       </label>
 
-      <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (o) { setDraft({ ...filters }); setPriceError(""); } }}>
+      <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (o) { setDraft({ ...filters }); setPriceError(""); setCostError(""); } }}>
         <DialogTrigger asChild>
           <Button variant="outline" size="sm" className="h-9 gap-1.5">
             <Filter className="h-3.5 w-3.5" />
@@ -585,6 +609,21 @@ export function ProductFilters({ filters, onChange, products = [], showSort = fa
                 </div>
                 {priceError && <p className="text-[11px] text-destructive">{priceError}</p>}
               </div>
+
+              {canFilterCost && (
+                <div className="space-y-1">
+                  <Label className="text-caption flex items-center gap-1">
+                    Faixa de Custo (R$) <Lock className="h-3 w-3 text-muted-foreground" aria-label="Visível só com permissão de custo" />
+                  </Label>
+                  <div className="flex gap-2">
+                    <CurrencyInput placeholder="Mín" value={draft.costMin ? Number(draft.costMin) : 0}
+                      onValueChange={(v) => { setDraft(d => ({ ...d, costMin: v > 0 ? String(v) : "" })); setCostError(""); }} className="h-8 text-sm" />
+                    <CurrencyInput placeholder="Máx" value={draft.costMax ? Number(draft.costMax) : 0}
+                      onValueChange={(v) => { setDraft(d => ({ ...d, costMax: v > 0 ? String(v) : "" })); setCostError(""); }} className="h-8 text-sm" />
+                  </div>
+                  {costError && <p className="text-[11px] text-destructive">{costError}</p>}
+                </div>
+              )}
             </div>
           </div>
 

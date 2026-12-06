@@ -40,6 +40,9 @@ export interface ProductFilterValues {
   corAcessorio: string[];
   priceMin: string;
   priceMax: string;
+  /** Faixa de custo: só é aplicada/mostrada para quem tem a permissão produtos.view_cost. */
+  costMin: string;
+  costMax: string;
   filial: string[];
   stockStatus: string[];
   /** Só altera a ordem da lista; ignorada por applyProductFilters. */
@@ -75,6 +78,8 @@ export function createEmptyFilters(): ProductFilterValues {
     corAcessorio: [],
     priceMin: "",
     priceMax: "",
+    costMin: "",
+    costMax: "",
     filial: [],
     stockStatus: [],
     ordenacao: "alfabetica",
@@ -124,6 +129,7 @@ export interface FilterableProduct {
   stock?: number;
   min_stock?: number;
   retail_price?: number;
+  custo?: number;
   filial_id?: string;
   status?: string;
   category?: string;
@@ -175,9 +181,16 @@ export function productHasStockLevel(p: FilterableProduct): StockLevel {
   return getStockLevel(Number(p.stock) || 0, Number(p.min_stock) || 0);
 }
 
-export function applyProductFilters<T extends FilterableProduct>(products: T[], filters: ProductFilterValues): T[] {
+export function applyProductFilters<T extends FilterableProduct>(
+  products: T[],
+  filters: ProductFilterValues,
+  options: { canFilterCost?: boolean } = {},
+): T[] {
   const priceMin = filters.priceMin !== "" ? Number(filters.priceMin) : NaN;
   const priceMax = filters.priceMax !== "" ? Number(filters.priceMax) : NaN;
+  // Sem permissão de ver custo, a faixa de custo é ignorada (mesmo que tenha ficado guardada).
+  const costMin = options.canFilterCost && filters.costMin !== "" ? Number(filters.costMin) : NaN;
+  const costMax = options.canFilterCost && filters.costMax !== "" ? Number(filters.costMax) : NaN;
   const f = filters;
 
   return products.filter(p => {
@@ -243,6 +256,12 @@ export function applyProductFilters<T extends FilterableProduct>(products: T[], 
       if (!Number.isNaN(priceMin) && price < priceMin) return false;
       if (!Number.isNaN(priceMax) && price > priceMax) return false;
     }
+
+    if (!Number.isNaN(costMin) || !Number.isNaN(costMax)) {
+      const cost = Number(p.custo) || 0;
+      if (!Number.isNaN(costMin) && cost < costMin) return false;
+      if (!Number.isNaN(costMax) && cost > costMax) return false;
+    }
     return true;
   });
 }
@@ -261,7 +280,10 @@ export function sortProducts<T extends FilterableProduct>(products: T[], ordenac
 }
 
 /** Quantos filtros estão ativos (cada campo conta 1, independente de quantas opções marcadas). */
-export function countActiveFilters(f: ProductFilterValues, options: { ignoreFilial?: boolean } = {}): number {
+export function countActiveFilters(
+  f: ProductFilterValues,
+  options: { ignoreFilial?: boolean; canFilterCost?: boolean } = {},
+): number {
   let count = f.tipoItem !== "all" ? 1 : 0;
   for (const key of [...FRAME_FILTER_KEYS, ...ACCESSORY_FILTER_KEYS, "stockStatus"] as ProductFilterListKey[]) {
     if (f[key].length) count++;
@@ -269,5 +291,9 @@ export function countActiveFilters(f: ProductFilterValues, options: { ignoreFili
   if (!options.ignoreFilial && f.filial.length) count++;
   if (f.priceMin) count++;
   if (f.priceMax) count++;
+  if (options.canFilterCost) {
+    if (f.costMin) count++;
+    if (f.costMax) count++;
+  }
   return count;
 }
