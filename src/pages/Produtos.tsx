@@ -1,7 +1,7 @@
 import { lazy } from "react";
 import { habilitarPiloto } from "@/lib/piloto";
 import { useState, useMemo, useCallback } from "react";
-import { Plus, Package, Pencil, Trash2, ShoppingCart, ImageDown, ZoomIn, Eye, Tag } from "lucide-react";
+import { Plus, Package, Pencil, Trash2, ShoppingCart, ImageDown, ZoomIn, Eye, Tag, FileDown } from "lucide-react";
 import { WhatsAppIcon } from "@/components/icons/WhatsAppIcon";
 import { ModalImprimirEtiqueta } from "@/components/ModalImprimirEtiqueta";
 // productImageFooter is used at save-time in ProductFormDialog
@@ -229,6 +229,23 @@ export default function Produtos() {
     finally { setExporting(false); }
   }, [filtered, isMobile]);
 
+  const [progressoPdf, setProgressoPdf] = useState<string | null>(null);
+
+  // Segue os filtros e a ordenação da tela.
+  const handleCatalogoPdf = useCallback(async () => {
+    const urls = filtered.map(p => p.image_url).filter(Boolean);
+    if (urls.length === 0) { toast.error("Nenhum produto com imagem para exportar"); return; }
+    setProgressoPdf(`0/${urls.length}`);
+    try {
+      const [{ gerarCatalogoPdf }, { saveAs }] = await Promise.all([import("@/lib/catalogoPdf"), import("file-saver")]);
+      const { pdf, paginas, falhas } = await gerarCatalogoPdf(urls, n => setProgressoPdf(`${n}/${urls.length}`));
+      saveAs(pdf, "catalogo-jots.pdf");
+      if (falhas) toast.warning(`PDF baixado com ${paginas} fotos; ${falhas} não puderam ser lidas`);
+      else toast.success(`PDF baixado com ${paginas} fotos`);
+    } catch { toast.error("Erro ao gerar o catálogo em PDF"); }
+    finally { setProgressoPdf(null); }
+  }, [filtered]);
+
   return (
     <div>
       <FilialSelector />
@@ -243,6 +260,12 @@ export default function Produtos() {
               <Button size="sm" variant="outline" className="gap-1.5 text-[#25D366] hover:text-[#25D366]" onClick={handleExportAll} disabled={exporting}>
                 <WhatsAppIcon className="h-4 w-4" />
                 {exporting ? "Preparando..." : "Enviar por WhatsApp"}
+              </Button>
+            )}
+            {canExportImage && (
+              <Button size="sm" variant="outline" className="gap-1.5" onClick={handleCatalogoPdf} disabled={progressoPdf !== null}>
+                <FileDown className="h-4 w-4" />
+                {progressoPdf !== null ? `Gerando ${progressoPdf}` : "Catálogo PDF"}
               </Button>
             )}
             {canManageAtacado && (
