@@ -3,7 +3,7 @@ import { act, renderHook, waitFor } from "@/test/renderHook";
 
 const PRODUTOS = [
   { id: "p1", model: "Alfa", filial_id: "1", stock: 3 },
-  { id: "p2", model: "Bravo", filial_id: "2", stock: 5 },
+  { id: "p2", model: "Bravo", status: "active", barcode: "100005496", filial_id: "2", stock: 5 },
   { id: "p3", model: "Charlie", filial_id: "1", stock: 1 },
 ];
 
@@ -68,6 +68,8 @@ describe("useProducts: troca de filial", () => {
     filialState.selectedFilial = "1";
     rerender();
     expect(result.current.data.map((p) => p.id)).toEqual(["p1", "p3"]);
+    expect(result.current.filialDaEtiqueta("100005496")).toBe("2");
+    expect(result.current.filialDaEtiqueta("496")).toBeUndefined();
 
     filialState.selectedFilial = "2";
     rerender();
@@ -89,6 +91,7 @@ describe("useProducts: troca de filial", () => {
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.data.map((p) => p.id)).toEqual(["p2"]);
     expect(fromCalls).toHaveLength(1);
+    expect(result.current.filialDaEtiqueta("100005496")).toBeUndefined();
     expect(fromCalls[0].eq).toContainEqual(["filial_id", "2"]);
   });
 

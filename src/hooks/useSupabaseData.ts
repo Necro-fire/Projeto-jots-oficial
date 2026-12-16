@@ -3,6 +3,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { useFilial } from "@/contexts/FilialContext";
 
 export interface DbProduct {
+  linha_venda?: import("@/lib/precosJ").Faixa;
+  formato_olho?: string;
   id: string;
   code: string;
   model: string;
@@ -354,7 +356,15 @@ function useRealtimeTable<T extends { id: string }>(table: string, options: Real
     };
   }, [fetchData, commit, cacheKey, table, filialId, sinceIso]);
 
-  return { data, loading, refetch: fetchData };
+  // Os dados do PDV continuam filtrados. Para orientar a troca, consulte
+  // somente a filial do código exato no conjunto já autorizado da sessão.
+  const filialDaEtiqueta = useCallback((codigo: string) => {
+    if (table !== "produtos" || isFilialRestricted || !codigo.trim()) return;
+    const produtos = rows as unknown as DbProduct[];
+    return produtos.find(p => p.status === "active" && p.barcode?.trim() === codigo.trim())?.filial_id;
+  }, [rows, table, isFilialRestricted]);
+
+  return { data, loading, refetch: fetchData, filialDaEtiqueta };
 }
 
 export function useProducts() {

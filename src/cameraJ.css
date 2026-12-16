@@ -1,0 +1,16 @@
+.j-camera { height:100dvh; box-sizing:border-box }
+.j-camera-content { height:100%; display:flex; flex-direction:column; gap:clamp(4px,1.4dvh,14px) }
+.j-view { flex:1; min-height:0; display:grid; grid-template:100% / 100%; place-items:center; container-type:size }
+.j-frame { width:min(100cqw,133.3333cqh) }
+.j-actions { flex:none; display:grid; align-content:center; gap:8px; min-height:112px }
+@media(max-height:680px) {
+  .j-note {display:none}
+  .j-camera-content {gap:4px}
+}
+@media(max-height:480px) and (orientation:landscape) {
+  .j-camera-content {max-width:none;display:grid; grid-template-columns:1fr 46%;grid-template-rows:auto auto 1fr auto;padding-inline:max(12px,env(safe-area-inset-left)) max(12px,env(safe-area-inset-right))}
+  .j-view {grid-area:1/1/5/2}
+  .j-camera-content button {padding:5px 8px;min-height:38px;font-size:13px}
+  .j-actions {min-height:84px}
+  .j-hint p {font-size:12px;line-height:15px}
+}

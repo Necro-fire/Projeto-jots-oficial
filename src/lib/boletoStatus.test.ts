@@ -1,10 +1,20 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { boletoAvisoLabel, classifyBoleto, groupByVenda } from "./boletoStatus";
 
 const now = new Date(2026, 9, 15, 12, 0, 0); // 15/out/2026
 
 describe("classifyBoleto", () => {
+  // isToday e isPast também precisam usar a data simulada dos cenários.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(now);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("parcela cancelada é cancelada", () => {
     expect(classifyBoleto({ status: "cancelado", data_vencimento: "2026-10-20T12:00:00Z" }, now)).toBe("cancelado");
   });

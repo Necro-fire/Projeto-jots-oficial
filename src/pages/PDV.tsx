@@ -1,5 +1,7 @@
+import { ProdutoTouch, useCatalogoTouch } from "@/components/pdv/ProdutoTouch";
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
-import { Trash2, ShoppingCart, Barcode, Keyboard, Tag, Eye, PackageCheck } from "lucide-react";
+import { Leitor } from "@/components/pdv/Leitor";
+import { Camera, Trash2, ShoppingCart, Barcode, Keyboard, Tag, Eye, PackageCheck } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -58,6 +60,7 @@ function nextCartId() {
 }
 
 export default function PDV() {
+  const [mostrarSacola,setMostrarSacola]=useState(false);
   const [search, setSearch] = useState("");
   
   const [cart, setCart] = useState<CartItem[]>([]);
@@ -78,9 +81,11 @@ export default function PDV() {
   const [cupomData, setCupomData] = useState<CupomFiscalData | null>(null);
   const [showCupom, setShowCupom] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const { selectedFilial, setSelectedFilial } = useFilial();
+  const { selectedFilial, setSelectedFilial, filiais, isFilialRestricted } = useFilial();
   const { user, profile, hasPermission } = useAuth();
   const canSell = hasPermission('pdv', 'sell');
+  const [leitor, setLeitor] = useState<{ som?: AudioContext }>();
+  useEffect(() => () => { void leitor?.som?.close(); }, [leitor]);
   const searchRef = useRef<HTMLInputElement>(null);
   const [pendingFilial, setPendingFilial] = useState<string | null>(null);
   const location = useLocation();
@@ -107,7 +112,7 @@ export default function PDV() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const { data: products } = useProducts();
+  const { data: products, loading: carregandoProdutos, refetch: atualizarProdutos, filialDaEtiqueta } = useProducts();
   const { data: clients } = useClients();
   const { data: descontosAtacado } = useDescontosAtacado();
 
@@ -259,7 +264,7 @@ export default function PDV() {
     } else if (applicableRules.length === 1) {
       setSelectedDiscountRules(applicableRules);
       const r = applicableRules[0];
-      toast.success(`🏷️ Atacado aplicado: ${r.tipo_valor === "percentual" ? `-${r.valor_desconto}%` : `-R$${r.valor_desconto.toFixed(2)}`} (${r.quantidade_minima} un.)`, { duration: 3000 });
+      toast.success(`🏷️ Atacado aplicado: ${r.tipo_valor === "percentual" ? `-${r.valor_desconto}%` : `-R$${r.valor_desconto.toFixed(2).replace(".",",")}`} (${r.quantidade_minima} un.)`, { duration: 3000 });
     } else {
       setShowDiscountDialog(true);
     }
@@ -313,13 +318,17 @@ export default function PDV() {
     return map;
   }, [cart]);
 
+  const telaTouch = useCatalogoTouch();
+  // A conversão tem vínculos com os itens do consignado e segue o fluxo próprio.
+  const selecaoTouch = telaTouch && !pendingConsignadoId && pendingConsignadoIds.length === 0;
+
   const filteredProducts = useMemo(() => {
     const active = products
       .map(p => ({ ...p, displayStock: p.stock - (cartQtyMap.get(p.id) || 0) }))
-      .filter(p => p.status === "active" && p.displayStock > 0);
+      .filter(p => p.status === "active" && (p.displayStock > 0 || (selecaoTouch && cartQtyMap.has(p.id))));
     if (!search) return active;
     return active.filter(p => matchesProductSearch(p, search));
-  }, [search, products, cartQtyMap]);
+  }, [search, products, cartQtyMap, selecaoTouch]);
 
   // Lista montada aos poucos; busca por código de barras continua usando todos os produtos.
   const { visible: visibleProducts, hasMore, sentinelRef } = useProgressiveList(
@@ -338,20 +347,31 @@ export default function PDV() {
     });
   }, []);
 
+  function retirarProduto(productId: string) {
+    setCart(prev => prev.filter(item => item.product.id !== productId));
+    descartarParcelasEscolhidas();
+  }
+
   // Auto-add on exact barcode match
-  const handleSearchChange = useCallback((value: string) => {
+  const handleSearchChange = (value: string) => {
     setSearch(value);
     if (!value.trim()) return;
     const exactMatch = findByExactBarcode(products, value.trim());
     if (exactMatch) {
-      addToCart(exactMatch);
       setSearch("");
+      if ((cartQtyMap.get(exactMatch.id) ?? 0) >= exactMatch.stock) {
+        toast.error("Todas as unidades disponíveis já estão na sacola.");
+        return;
+      }
+      addToCart(exactMatch);
+      descartarParcelasEscolhidas();
       toast.success(`${exactMatch.referencia} adicionado`);
     }
-  }, [products, addToCart]);
+  };
 
   const removeFromCart = (cartId: string) => {
     setCart(prev => prev.filter(i => i.cartId !== cartId));
+    descartarParcelasEscolhidas();
   };
 
   // Filial em que a venda será registrada e o estado REAL do caixa dela (banco, tempo real).
@@ -483,7 +503,7 @@ export default function PDV() {
 
       const result = await createVenda(items, selectedClient, client?.store_name || "", finalMethod, saleOrigin, filialId, splits, saleTotal, consignadosToMark);
 
-      toast.success(`Venda finalizada! ${result.sale_code || '#' + result.number} — Total: R$ ${saleTotal.toFixed(2)}`);
+      toast.success(`Venda finalizada! ${result.sale_code || '#' + result.number} — Total: R$ ${saleTotal.toFixed(2).replace(".",",")}`);
 
       if (consignadosToMark.length > 0) {
         setPendingConsignadoId(null);
@@ -502,6 +522,7 @@ export default function PDV() {
       }
 
       setCart([]);
+      setMostrarSacola(false);
       setSelectedClient("");
       setPaymentMethod("");
       setIsSplitPayment(false);
@@ -623,6 +644,7 @@ export default function PDV() {
 
   // Keyboard shortcuts
   useEffect(() => {
+    if (leitor) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
       const isInput = target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT";
@@ -649,10 +671,10 @@ export default function PDV() {
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [cart, finalizeSale]);
+  }, [cart, finalizeSale, leitor]);
 
   return (
-    <div className="flex flex-col h-[calc(100vh-48px)]">
+    <div className="flex flex-col h-full min-h-[380px] md:h-[calc(100vh-48px)]">
       <FilialSelector hideAll onBeforeChange={(newFilial) => {
         if (cart.length > 0) {
           setPendingFilial(newFilial);
@@ -714,9 +736,13 @@ export default function PDV() {
           </Button>
         </div>
       )}
+      <div className="flex px-3 py-2 gap-2 md:hidden">
+        <Button aria-pressed={!mostrarSacola} className="flex-1 h-11" variant={mostrarSacola?'outline':'default'} onClick={()=>setMostrarSacola(false)}>Armações</Button>
+        <Button aria-pressed={mostrarSacola} className="flex-1 h-11" variant={mostrarSacola?'default':'outline'} onClick={()=>setMostrarSacola(true)}>Sacola ({cart.length})</Button>
+      </div>
       <div className="flex flex-1 overflow-hidden">
         {/* Left - Product Grid */}
-        <div className="flex-[3] flex flex-col border-r overflow-hidden">
+        <div className={(mostrarSacola?"hidden md:flex":"flex")+" flex-[3] flex-col border-r overflow-hidden"}>
           <div className="p-4 pb-2 space-y-2 shrink-0">
             <div className="flex items-center justify-between">
               <h1 className="text-subhead font-semibold tracking-tighter">PDV</h1>
@@ -724,7 +750,7 @@ export default function PDV() {
                 <TooltipProvider>
                   <Tooltip>
                     <TooltipTrigger asChild>
-                      <div className="flex items-center gap-1.5 text-caption text-muted-foreground">
+                      <div className="hidden md:flex items-center gap-1.5 text-caption text-muted-foreground">
                         <Keyboard className="h-3.5 w-3.5" />
                         <span className="hidden lg:inline">Atalhos</span>
                       </div>
@@ -744,24 +770,63 @@ export default function PDV() {
                 )}
               </div>
             </div>
-            <div className="relative">
+            <div className="flex items-center gap-2">
+            <div className="relative flex-1 min-w-0">
               <Barcode className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <Input
                 ref={searchRef}
-                placeholder="Código de barras ou nome do produto... (F4)"
+                placeholder="Código ou nome da armação" aria-label="Buscar armação" enterKeyHint="search"
                 value={search}
                 onChange={(e) => handleSearchChange(e.target.value)}
-                className="pl-9 h-9"
-                autoFocus
+                className="pl-9 h-11 md:h-9"
+                autoFocus={window.matchMedia("(pointer:fine) and (min-width:768px)").matches}
               />
             </div>
+            <Button disabled={!canSell} type="button" aria-label="Ler com câmera" title="Ler com câmera" className="h-11 w-12 shrink-0" onClick={()=>{
+              if(selectedFilial==="all" && !cart.length) {
+                toast.info("Selecione a filial da venda antes de abrir a câmera.");
+                return;
+              }
+              let som: AudioContext | undefined;
+              try { som = new AudioContext(); void som.resume().catch(()=>{}); } catch { /* feedback visual */ }
+              if (!carregandoProdutos) void atualizarProdutos?.();
+              setLeitor({som});
+            }}><Camera /></Button>
+            {canSell && leitor && <Leitor produtos={products.filter(p=>p.filial_id===saleFilialId)} quantidades={cartQtyMap} som={leitor.som}
+              filial={filiais?.find(f=>f.id===saleFilialId)?.name}
+              carregando={carregandoProdutos}
+              localizar={codigo=>{
+                if (isFilialRestricted) return;
+                const id = filialDaEtiqueta?.(codigo);
+                return filiais?.find(f=>f.id===id && f.id!==saleFilialId);
+              }}
+              trocarFilial={!isFilialRestricted && !cart.length && !consignacaoMode && !pendingConsignadoId && !pendingConsignadoIds.length
+                ? f=>setSelectedFilial(f.id) : undefined}
+              fechar={()=>setLeitor(undefined)}
+              adicionar={p=>{addToCart(p); descartarParcelasEscolhidas(); setSearch("");}}
+              desfazer={id=>{const item=[...cart].reverse().find(i=>i.product.id===id); if(item)removeFromCart(item.cartId);}} />}
+            </div>
           </div>
-          <div className="flex-1 overflow-auto p-4 pt-2">
+          <div className="flex-1 overflow-auto p-4 pt-2 min-h-[120px]">
             {filteredProducts.length > 0 ? (
               <>
               <div className="grid grid-cols-2 lg:grid-cols-3 gap-2">
-                {visibleProducts.map(product => (
-                  <div key={product.id} className="rounded-md shadow-subtle bg-card p-3 text-left hover:shadow-card transition-all active:scale-[0.98] group [content-visibility:auto] [contain-intrinsic-size:auto_200px]">
+                {visibleProducts.map(product => selecaoTouch ? (
+                  <ProdutoTouch
+                    key={product.id}
+                    product={product}
+                    quantidade={cartQtyMap.get(product.id) ?? 0}
+                    consignacao={consignacaoMode}
+                    onAdd={() => { addToCart(product); descartarParcelasEscolhidas(); }}
+                    onRemove={() => retirarProduto(product.id)}
+                    onZoom={() => setZoomImage({
+                      url: product.image_url, name: product.model || product.referencia,
+                      category: product.category, classificacao: product.classificacao,
+                      haste: product.temple_size, lente: product.lens_size, ponte: product.bridge_size,
+                    })}
+                  />
+                ) : (
+                  <div key={product.id} className="rounded-md shadow-subtle bg-card min-w-0 p-2 md:p-3 text-left hover:shadow-card transition-all active:scale-[0.98] group [content-visibility:auto] [contain-intrinsic-size:auto_200px]">
                     <div
                       className="aspect-[3/2] rounded-sm bg-secondary flex items-center justify-center overflow-hidden relative"
                       onClick={() => addToCart(product)}
@@ -774,7 +839,7 @@ export default function PDV() {
                               e.stopPropagation();
                               setZoomImage({ url: product.image_url, name: product.model || product.referencia, category: product.category, classificacao: (product as any).classificacao, haste: product.temple_size, lente: product.lens_size, ponte: product.bridge_size });
                             }}
-                            className="absolute top-1 right-1 h-6 w-6 rounded-full bg-background/80 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity hover:bg-background"
+                            className="absolute top-1 right-1 h-9 w-9 md:h-6 md:w-6 rounded-full bg-background/80 flex items-center justify-center md:opacity-0 group-hover:opacity-100 transition-opacity hover:bg-background"
                             title="Ver imagem"
                           >
                             <Eye className="h-3.5 w-3.5 text-foreground" />
@@ -785,11 +850,11 @@ export default function PDV() {
                       )}
                     </div>
                     <button onClick={() => addToCart(product)} className="w-full text-left mt-2">
-                      <h3 className="text-ui font-medium truncate">{product.model || product.referencia}</h3>
-                      <div className="flex justify-between items-center mt-1">
+                      <h3 className="text-ui font-medium truncate">{product.model || product.referencia}{product.classificacao && <span className="text-zinc-300"> · {product.classificacao}</span>}</h3>
+                      <div className="flex flex-wrap gap-1 justify-between items-center mt-1">
                         <Badge variant="secondary" className="text-caption tabular-nums">{product.displayStock} un.</Badge>
                         <span className={`text-ui font-medium tabular-nums ${consignacaoMode ? "text-muted-foreground line-through" : "text-primary"}`}>
-                          R$ {Number(product.retail_price).toFixed(2)}
+                          R$ {Number(product.retail_price).toFixed(2).replace(".",",")}
                         </span>
                       </div>
                     </button>
@@ -809,7 +874,7 @@ export default function PDV() {
         </div>
 
         {/* Right - Cart */}
-         <div className="flex-[2] flex flex-col max-w-md">
+         <div className={(mostrarSacola?"flex":"hidden md:flex")+" flex-[2] flex-col md:max-w-md overflow-auto"}>
           <div className="p-4 pb-2 space-y-2 shrink-0">
             <div className="flex items-center gap-2">
               <ShoppingCart className="h-4 w-4 shrink-0 text-muted-foreground" />
@@ -818,7 +883,7 @@ export default function PDV() {
                 {hasAnyWholesale && activeDiscountRules.map((rule, posicao) => (
                   <Badge key={rule.id} className="bg-success text-success-foreground text-caption">
                     {activeDiscountRules.length > 1 ? `${posicao + 1}º ` : ""}
-                    {rule.tipo_valor === "percentual" ? `-${rule.valor_desconto}%` : `-R$${rule.valor_desconto.toFixed(2)}`} ({rule.quantidade_minima}un)
+                    {rule.tipo_valor === "percentual" ? `-${rule.valor_desconto}%` : `-R$${rule.valor_desconto.toFixed(2).replace(".",",")}`} ({rule.quantidade_minima}un)
                   </Badge>
                 ))}
                 {applicableRules.length > 1 && !consignacaoMode && (
@@ -836,7 +901,7 @@ export default function PDV() {
             />
           </div>
 
-          <div className="flex-1 overflow-auto p-4 pt-2">
+          <div className="flex-1 overflow-auto p-4 pt-2 min-h-[120px]">
             <AnimatePresence mode="popLayout">
               {(() => {
                 // Group cart items by product ID for display
@@ -876,7 +941,7 @@ export default function PDV() {
                   <motion.div key={g.productId} layout initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, x: 30 }} transition={{ duration: 0.2, ease: [0.4, 0, 0.2, 1] }} className="flex items-center gap-3 py-2 px-2 rounded-md hover:bg-secondary/50">
                     <Badge variant="outline" className="text-caption tabular-nums shrink-0 w-7 h-7 flex items-center justify-center rounded-full">{g.qty}</Badge>
                     <div className="flex-1 min-w-0">
-                      <p className="text-ui font-medium truncate">{g.product.model || g.product.referencia}</p>
+                      <p className="text-ui font-medium truncate">{g.product.model || g.product.referencia}{g.product.classificacao && " · " + g.product.classificacao}</p>
                       <p className="text-caption text-muted-foreground">{g.product.color}</p>
                       {g.ruleLabel && <p className="text-[10px] text-success">{g.ruleLabel}</p>}
                       {!consignacaoMode && acrescimoDe(g.product) > 0 && (
@@ -894,17 +959,17 @@ export default function PDV() {
                     </div>
                     <div className="flex flex-col items-end w-24">
                       {consignacaoMode ? (
-                        <span className="text-ui font-medium tabular-nums text-muted-foreground line-through">R$ {g.totalOriginal.toFixed(2)}</span>
+                        <span className="text-ui font-medium tabular-nums text-muted-foreground line-through">R$ {g.totalOriginal.toFixed(2).replace(".",",")}</span>
                       ) : g.ruleLabel ? (
                         <>
-                          <span className="text-caption tabular-nums text-muted-foreground line-through">R$ {g.totalOriginal.toFixed(2)}</span>
-                          <span className="text-ui font-medium tabular-nums text-success">R$ {g.totalDiscounted.toFixed(2)}</span>
+                          <span className="text-caption tabular-nums text-muted-foreground line-through">R$ {g.totalOriginal.toFixed(2).replace(".",",")}</span>
+                          <span className="text-ui font-medium tabular-nums text-success">R$ {g.totalDiscounted.toFixed(2).replace(".",",")}</span>
                         </>
                       ) : (
-                        <span className="text-ui font-medium tabular-nums text-primary">R$ {g.totalDiscounted.toFixed(2)}</span>
+                        <span className="text-ui font-medium tabular-nums text-primary">R$ {g.totalDiscounted.toFixed(2).replace(".",",")}</span>
                       )}
                     </div>
-                    <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-destructive" onClick={() => removeFromCart(g.cartIds[g.cartIds.length - 1])}><Trash2 className="h-3 w-3" /></Button>
+                    <Button variant="ghost" size="icon" aria-label={`Remover uma unidade de ${g.product.model || g.product.referencia}`} className="h-11 w-11 md:h-7 md:w-7 text-muted-foreground hover:text-destructive" onClick={() => removeFromCart(g.cartIds[g.cartIds.length - 1])}><Trash2 className="h-3 w-3" /></Button>
                   </motion.div>
                 ));
               })()}
@@ -938,7 +1003,7 @@ export default function PDV() {
                   </div>
                   <div className="flex justify-between text-subhead font-semibold">
                     <span>Valor referência</span>
-                    <span className="tabular-nums text-muted-foreground line-through">R$ {subtotalOriginal.toFixed(2)}</span>
+                    <span className="tabular-nums text-muted-foreground line-through">R$ {subtotalOriginal.toFixed(2).replace(".",",")}</span>
                   </div>
                   <p className="text-[11px] text-muted-foreground">Nada será cobrado neste momento.</p>
                 </div>
@@ -1000,7 +1065,7 @@ export default function PDV() {
                 {/* Show credit card / boleto info badge */}
                 {!isSplitPayment && paymentMethod === "cartao" && creditCardInfo && (
                   <div className="flex items-center justify-between text-caption bg-secondary rounded-md px-3 py-1.5">
-                    <span className="text-muted-foreground">{creditCardInfo.installments}x de R$ {(creditCardInfo.finalTotal / creditCardInfo.installments).toFixed(2)} (total R$ {creditCardInfo.finalTotal.toFixed(2)})</span>
+                    <span className="text-muted-foreground">{creditCardInfo.installments}x de R$ {(creditCardInfo.finalTotal / creditCardInfo.installments).toFixed(2).replace(".",",")} (total R$ {creditCardInfo.finalTotal.toFixed(2).replace(".",",")})</span>
                     <button className="text-primary text-xs underline" onClick={() => setShowCreditCardModal(true)}>Alterar</button>
                   </div>
                 )}
@@ -1025,13 +1090,13 @@ export default function PDV() {
                   {hasAnyWholesale && totalSaved > 0 && (
                     <div className="flex justify-between text-caption">
                       <span className="text-muted-foreground">Valor original</span>
-                      <span className="tabular-nums text-muted-foreground line-through">R$ {subtotalOriginal.toFixed(2)}</span>
+                      <span className="tabular-nums text-muted-foreground line-through">R$ {subtotalOriginal.toFixed(2).replace(".",",")}</span>
                     </div>
                   )}
                   {hasAnyWholesale && totalSaved > 0 && (
                     <div className="flex justify-between text-caption">
                       <span className="text-success">Economia atacado</span>
-                      <span className="tabular-nums text-success">- R$ {totalSaved.toFixed(2)}</span>
+                      <span className="tabular-nums text-success">- R$ {totalSaved.toFixed(2).replace(".",",")}</span>
                     </div>
                   )}
                   {(() => {
@@ -1046,13 +1111,13 @@ export default function PDV() {
                         {hasInterest && (
                           <div className="flex justify-between text-caption text-muted-foreground">
                             <span>Subtotal</span>
-                            <span className="tabular-nums">R$ {subtotal.toFixed(2)}</span>
+                            <span className="tabular-nums">R$ {subtotal.toFixed(2).replace(".",",")}</span>
                           </div>
                         )}
                         <div className="flex justify-between text-subhead font-semibold">
                           <span>Total{hasInterest ? " c/ juros" : ""}</span>
                           <motion.span key={displayTotal} initial={{ scale: 1.05 }} animate={{ scale: 1 }} className={`tabular-nums ${hasAnyWholesale ? "text-success" : "text-foreground"}`}>
-                            R$ {displayTotal.toFixed(2)}
+                            R$ {displayTotal.toFixed(2).replace(".",",")}
                           </motion.span>
                         </div>
                       </>
@@ -1065,11 +1130,11 @@ export default function PDV() {
                   </div>
                 )}
                 <div className="flex gap-2">
-                  <Button variant="outline" className="flex-1 h-10" onClick={() => { setCart([]); setCreditCardInfo(null); setBoletoInfo(null); }}>
+                  <Button variant="outline" className="flex-1 h-12 md:h-10" onClick={() => { setCart([]); setCreditCardInfo(null); setBoletoInfo(null); }}>
                     Cancelar
                   </Button>
-                  <Button className="flex-1 h-10" onClick={finalizeSale} disabled={submitting || !canSell || caixaFechado} title={!canSell ? "Sem permissão para vender" : caixaFechado ? "Caixa fechado" : undefined}>
-                    {submitting ? "Processando..." : "Finalizar (F2)"}
+                  <Button className="flex-1 h-12 md:h-10" onClick={finalizeSale} disabled={submitting || !canSell || caixaFechado} title={!canSell ? "Sem permissão para vender" : caixaFechado ? "Caixa fechado" : undefined}>
+                    {submitting ? "Processando..." : <>Finalizar<span className="hidden md:inline"> (F2)</span></>}
                   </Button>
                 </div>
               </>

@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@/test/dom";
 import { savePdvSession } from "@/lib/pdvSession";
 
 const mocks = vi.hoisted(() => ({
+  touch: false,
   createVenda: vi.fn(),
   descontos: [] as unknown[],
   produtos: [] as unknown[],
@@ -11,6 +12,10 @@ const mocks = vi.hoisted(() => ({
   toast: { error: vi.fn(), info: vi.fn(), success: vi.fn() },
 }));
 
+vi.mock("@/components/pdv/ProdutoTouch", async (original) => ({
+  ...await original<typeof import("@/components/pdv/ProdutoTouch")>(),
+  useCatalogoTouch: () => mocks.touch,
+}));
 vi.mock("sonner", () => ({ toast: mocks.toast }));
 vi.mock("react-router-dom", () => {
   const location = { pathname: "/pdv", state: null };
@@ -51,6 +56,7 @@ beforeAll(() => {
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
 });
 beforeEach(() => {
+  mocks.touch = false;
   window.sessionStorage.clear();
   mocks.produtos = [estojo, flanela];
   mocks.descontos = [];
@@ -100,10 +106,10 @@ describe("personalização no PDV", () => {
   it("vende parte comum e parte personalizada do mesmo produto", async () => {
     await abrir([...cinco, "f1"]);
     await informar("3");
-    expect(texto()).toContain("2 comuns × R$ 10.00");
-    expect(texto()).toContain("3 personalizados × R$ 12.00");
-    expect(texto()).toContain("Personalização: + R$ 2.00/un.");
-    expect(texto()).toContain("R$ 61.00");
+    expect(texto()).toContain("2 comuns × R$ 10,00");
+    expect(texto()).toContain("3 personalizados × R$ 12,00");
+    expect(texto()).toContain("Personalização: + R$ 2,00/un.");
+    expect(texto()).toContain("R$ 61,00");
     const { itens, total } = await finalizar();
     expect(doEstojo(itens)).toEqual([
       { quantity: 2, unit_price: 10, personalizado: false },
@@ -129,8 +135,8 @@ describe("personalização no PDV", () => {
     }];
     await abrir(cinco);
     await informar("3");
-    expect(texto()).toContain("2 comuns × R$ 9.00");
-    expect(texto()).toContain("3 personalizados × R$ 10.80");
+    expect(texto()).toContain("2 comuns × R$ 9,00");
+    expect(texto()).toContain("3 personalizados × R$ 10,80");
     expect(texto()).toContain("(antes do desconto)");
     const { itens, total } = await finalizar();
     expect(doEstojo(itens)).toEqual([
@@ -171,7 +177,7 @@ describe("personalização no PDV", () => {
     render(<PDV />);
     await assentar();
     expect(campo().value).toBe("3");
-    expect(texto()).toContain("R$ 56.00");
+    expect(texto()).toContain("R$ 56,00");
   });
 
   describe("descontos na ordem escolhida", () => {
@@ -274,5 +280,90 @@ describe("personalização no PDV", () => {
     const { itens, total } = await finalizar();
     expect(doEstojo(itens)).toEqual([{ quantity: 1, unit_price: 10, personalizado: false }]);
     expect(total).toBe(10);
+  });
+});
+
+describe("seleção pelo toque no PDV", () => {
+  beforeEach(() => {
+    mocks.touch = true;
+    const base = { ...flanela, model:"BS91010", referencia:"BS91010", image_url:"/armacoes/1.jpeg" };
+    mocks.produtos = [
+      { ...base, id:"a", classificacao:"C5", stock:3, barcode:"100000293" },
+      { ...base, id:"b", classificacao:"C7", stock:1, barcode:"100000294" },
+    ];
+  });
+  const botao = (name: string | RegExp) => screen.getByRole("button",{name}) as HTMLButtonElement;
+  const peca = () => botao(/^(Selecionar|Remover) BS91010 · C5/);
+  const saldo = () => botao(/BS91010 · C5, \d+ em estoque/);
+  it("marca, soma pelo saldo até o limite e retira todas as unidades da mesma cor", async () => {
+    await abrir([]);
+    expect(peca().getAttribute("aria-pressed")).toBe("false");
+    await clicar(peca());
+    expect(peca().getAttribute("aria-pressed")).toBe("true");
+    expect(saldo().textContent).toContain("2 un.");
+    await clicar(saldo());
+    expect(botao("Sacola (2)")).toBeTruthy();
+    expect(saldo().textContent).toContain("1 un.");
+    await clicar(saldo());
+    expect(botao("Sacola (3)")).toBeTruthy();
+    expect(saldo().disabled).toBe(true);
+    expect(saldo().textContent).toContain("0 un.");
+    await clicar(saldo());
+    expect(botao("Sacola (3)")).toBeTruthy();
+    await clicar(peca());
+    expect(botao("Sacola (0)")).toBeTruthy();
+    expect(saldo().textContent).toContain("3 un.");
+    expect(peca().getAttribute("aria-pressed")).toBe("false");
+    expect(mocks.createVenda).not.toHaveBeenCalled();
+  });
+  it("mantém a última peça visível e não altera outra cor do mesmo modelo", async () => {
+    await abrir(["a","a","b"]);
+    expect(botao(/Remover BS91010 · C7 da sacola, 1 unidade/)).toBeTruthy();
+    await clicar(peca());
+    expect(botao("Sacola (1)")).toBeTruthy();
+    const {itens,total}=await finalizar();
+    expect(itens).toHaveLength(1);
+    expect(itens[0].produto_id).toBe("b");
+    expect(total).toBe(5);
+  });
+  it("restaura o destaque ao voltar ao PDV e continua somando com o leitor", async () => {
+    await abrir([]);
+    await clicar(saldo());
+    cleanup();
+    render(<PDV/>);
+    await assentar();
+    expect(peca().getAttribute("aria-pressed")).toBe("true");
+    const busca = document.querySelector('input[aria-label="Buscar armação"]')!;
+    for(let i=0;i<3;i++) fireEvent.change(busca, {target:{value:"100000293"}});
+    expect(botao("Sacola (3)")).toBeTruthy();
+    expect(mocks.toast.success).toHaveBeenCalledTimes(2);
+    expect(mocks.toast.error).toHaveBeenCalledTimes(1);
+  });
+  it("ignora o clique após arrastar ou cancelar o toque e aceita o toque seguinte", async () => {
+    await abrir([]);
+    const pointer = (el:Element,type:string,y:number) => {
+      const e=Object.assign(new MouseEvent(type,{bubbles:true,clientX:50,clientY:y}),{isPrimary:true,pointerId:1});
+      act(()=>{el.dispatchEvent(e);});
+    };
+    const tap = (el:Element) => act(()=>{el.dispatchEvent(new MouseEvent("click",{bubbles:true,detail:1,cancelable:true}));});
+    pointer(peca(),"pointerdown",55);
+    pointer(peca(),"pointermove",78);
+    pointer(peca(),"pointerup",55);
+    tap(peca());
+    expect(botao("Sacola (0)")).toBeTruthy();
+    pointer(peca(),"pointerdown",55);
+    pointer(peca(),"pointerup",56);
+    tap(peca());
+    expect(botao("Sacola (1)")).toBeTruthy();
+    pointer(saldo(),"pointerdown",55);
+    pointer(saldo(),"pointercancel",56);
+    tap(saldo());
+    expect(botao("Sacola (1)")).toBeTruthy();
+  });
+  it("amplia a foto sem incluir ou retirar produtos", async () => {
+    await abrir(["a"]);
+    await clicar(botao("Ampliar foto de BS91010 · C5"));
+    expect(document.querySelector('[role="dialog"]')).toBeTruthy();
+    expect(botao("Sacola (1)")).toBeTruthy();
   });
 });

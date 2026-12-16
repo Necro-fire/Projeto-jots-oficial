@@ -1,3 +1,5 @@
+import { lazy } from "react";
+import { habilitarPiloto } from "@/lib/piloto";
 import { useState, useMemo, useCallback } from "react";
 import { Plus, Package, Pencil, Trash2, ShoppingCart, ImageDown, ZoomIn, Eye, Tag } from "lucide-react";
 import { WhatsAppIcon } from "@/components/icons/WhatsAppIcon";
@@ -20,6 +22,9 @@ import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { normalizeProductModelName } from "@/lib/productModel";
 
+const PainelFiliais = lazy(()=>import("@/components/PainelFiliais"));
+const EtiquetaMatriz = lazy(()=>import("@/components/EtiquetasMatriz").then(m=>({default:m.ReimprimirEtiqueta})));
+
 export default function Produtos() {
   const [showForm, setShowForm] = useState(false);
   const [showAtacado, setShowAtacado] = useState(false);
@@ -27,7 +32,7 @@ export default function Produtos() {
   const [deletingProduct, setDeletingProduct] = useState<DbProduct | null>(null);
   const { selectedFilial, filiais } = useFilial();
   const { filters, setFilters } = useProductFilters("produtos");
-  const { hasPermission } = useAuth();
+  const { hasPermission, isAdmin, user, profile, loading, loadError } = useAuth();
   const isMobile = useIsMobile();
   const canCreate = hasPermission('produtos', 'create');
   const canEdit = hasPermission('produtos', 'edit');
@@ -37,7 +42,8 @@ export default function Produtos() {
   const [zoomImage, setZoomImage] = useState<{ url: string; name: string; category?: string; classificacao?: string; haste?: number; lente?: number; ponte?: number } | null>(null);
   const [etiquetaProduto, setEtiquetaProduto] = useState<DbProduct | null>(null);
 
-  const { data: products } = useProducts();
+  const { data: products, refetch, loading: carregando } = useProducts();
+  const piloto = habilitarPiloto(import.meta.env.VITE_JOTS_PILOTO, isAdmin, user?.id, profile?.id, !!loading || !!loadError) && canCreate;
 
   const getFilialName = (filialId: string) => filiais.find(f => f.id === filialId)?.name || filialId;
 
@@ -254,6 +260,8 @@ export default function Produtos() {
           </div>
         </div>
 
+        {piloto && <PainelFiliais key={user?.id} filialAtual={selectedFilial} produtos={products} celular={isMobile} carregando={carregando}
+          atualizar={refetch} editar={handleEdit} />}
         {products.length > 0 && <ProductFilters filters={filters} onChange={setFilters} products={products} showSort />}
 
         {filtered.length > 0 ? (
@@ -382,7 +390,10 @@ export default function Produtos() {
 
         <ProductFormDialog open={showForm} onOpenChange={handleFormClose} product={editingProduct} />
         <AtacadoDialog open={showAtacado} onOpenChange={setShowAtacado} />
-        {etiquetaProduto && (
+        {etiquetaProduto && (piloto && ["1","2","3"].includes(etiquetaProduto.filial_id) && !etiquetaProduto.is_acessorio && etiquetaProduto.barcode ?
+          <EtiquetaMatriz fechar={()=>setEtiquetaProduto(null)} filial={etiquetaProduto.filial_id} produtoMatriz={isMobile ? etiquetaProduto.id : undefined}
+            item={{modelo:etiquetaProduto.referencia || etiquetaProduto.model,cor:etiquetaProduto.classificacao,
+              barcode:etiquetaProduto.barcode,quantidade:1}}/> :
           <ModalImprimirEtiqueta
             open={!!etiquetaProduto}
             onClose={() => setEtiquetaProduto(null)}

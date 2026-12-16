@@ -143,3 +143,44 @@ input:not([type])::placeholder,
 textarea::placeholder {
   text-transform: none;
 }
+
+@media screen and (max-width: 767px) {
+  html:has(.jots-shell), body:has(.jots-shell) {
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+  .jots-shell {
+    position: fixed;
+    inset-inline: 0;
+    top: var(--topo-visivel, 0px);
+    overflow: hidden;
+    height: 100vh;
+    height: var(--altura-visivel, 100dvh);
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  .jots-shell main { overscroll-behavior-y: contain; scroll-padding-block: 1rem; }
+  .jots-shell[data-teclado="aberto"] { padding-bottom: 0; }
+  .jots-shell[data-teclado="aberto"] .mobile-nav { display: none; }
+  .jots-shell main :is(input, select, textarea) { font-size: max(16px, 1rem); }
+  .mobile-nav { font-size: clamp(.75rem, 3.5vw, .875rem); }
+  .mobile-nav a { min-height: 56px; touch-action: manipulation; }
+  [data-sidebar="sidebar"][data-mobile="true"] {
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  [data-mobile="true"] [data-sidebar="menu-button"] { min-height: 44px; }
+  :is([role="dialog"], [role="alertdialog"]).grid.fixed {
+    max-height: calc(100dvh - 1.5rem - 2 * max(env(safe-area-inset-top), env(safe-area-inset-bottom)));
+    overflow-y: auto;
+    max-width: calc(100vw - 1rem);
+    border-radius: 1rem;
+    overflow-wrap: anywhere;
+    grid-template-columns: minmax(0,1fr);
+  }
+  :is([role="dialog"], [role="alertdialog"]).grid.fixed.p-6 { padding: 1rem; }
+  :is([role="dialog"], [role="alertdialog"]).grid.fixed > button.absolute { padding: .65rem; right: .25rem; top: .25rem; }
+}
+@media screen and (max-width: 767px) {
+  .dark .jots-shell main .text-primary { color: #92bdff; }
+  .jots-shell main [role="combobox"] { min-height: 44px; }
+}

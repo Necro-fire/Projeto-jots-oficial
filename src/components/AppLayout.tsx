@@ -1,8 +1,12 @@
+import { useTelaMovel } from "@/hooks/useTelaMovel";
 import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/AppSidebar";
 import { Suspense } from "react";
+import { useFilial } from "@/contexts/FilialContext";
 import { Outlet } from "react-router-dom";
 import { Loader2 } from "lucide-react";
+import { MobileNav } from "./MobileNav";
+import { useLocation } from "react-router-dom";
 import { BellNotifications } from "@/components/BellNotifications";
 
 function PageFallback() {
@@ -14,20 +18,25 @@ function PageFallback() {
 }
 
 export function AppLayout() {
+  const tela = useTelaMovel();
+  const { pathname } = useLocation();
+  const { filialLabel } = useFilial();
   return (
-    <SidebarProvider>
-      <div className="min-h-screen flex w-full">
+    <SidebarProvider className="max-md:min-h-0">
+      <div ref={tela} className="jots-shell md:min-h-screen flex w-full min-w-0">
         <AppSidebar />
-        <div className="flex-1 flex flex-col min-w-0">
+        <div className="flex-1 flex flex-col min-w-0 min-h-0">
           <header className="h-12 flex items-center justify-between border-b px-4 shrink-0">
-            <SidebarTrigger />
+            <SidebarTrigger className="h-11 w-11 md:h-7 md:w-7" aria-label="Abrir menu" />
+            <span className="flex gap-2 items-center text-sm font-semibold">{filialLabel}</span>
             <BellNotifications />
           </header>
-          <main className="flex-1 overflow-auto">
+          <main key={pathname} className="flex-1 min-h-0 overflow-auto">
             <Suspense fallback={<PageFallback />}>
               <Outlet />
             </Suspense>
           </main>
+          <MobileNav />
         </div>
       </div>
     </SidebarProvider>
