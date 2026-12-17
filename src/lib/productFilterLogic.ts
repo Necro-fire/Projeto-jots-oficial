@@ -1,3 +1,4 @@
+import { lerLentesClip } from "./especificacaoFoto";
 import { matchesProductFilterSearch } from "@/lib/productSearch";
 import { normalizeProductModelName } from "@/lib/productModel";
 
@@ -158,21 +159,16 @@ export function splitValues(value?: string | null): string[] {
   return (value || "").split(",").map(s => s.trim()).filter(Boolean);
 }
 
-/** Clip-on guarda as lentes como JSON em tipo_lente: [{ tipo, cor }]. Os demais, texto simples. */
-export function lensTypesOf(tipoLente?: string | null): string[] {
+/** Um Solar usa o texto original. Cada lente do Clip-on tem cor e polarização próprias. */
+function lentesDoProduto(tipoLente?: string | null, polarizado?: string) {
   const raw = (tipoLente || "").trim();
-  if (!raw) return [];
-  if (raw.startsWith("[")) {
-    try {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) {
-        return parsed.map(l => String(l?.tipo ?? "").trim()).filter(Boolean);
-      }
-    } catch {
-      // texto que apenas começa com "[": trata como valor simples
-    }
-  }
-  return [raw];
+  const extras = lerLentesClip(raw);
+  if (extras.length) return extras;
+  return [{tipo: raw === "[]" ? "" : raw, cor:"", polarizado}];
+}
+
+export function lensTypesOf(tipoLente?: string | null): string[] {
+  return Array.from(new Set(lentesDoProduto(tipoLente).flatMap(l=>[l.tipo.trim(), l.cor.trim()].filter(Boolean))));
 }
 
 const anyOf = (selected: string[], values: string[]) => values.some(v => selected.includes(v));
@@ -217,8 +213,11 @@ export function applyProductFilters<T extends FilterableProduct>(
     if (f.corHaste.length && !anyOf(f.corHaste, splitValues(p.cor_haste))) return false;
     if (f.materialAro.length && !f.materialAro.includes(p.material_aro || "")) return false;
     if (f.materialHaste.length && !f.materialHaste.includes(p.material_haste || "")) return false;
-    if (f.tipoLente.length && !anyOf(f.tipoLente, lensTypesOf(p.tipo_lente))) return false;
-    if (f.polarizado.length && !f.polarizado.includes(p.polarizado || "")) return false;
+    // Os dois filtros precisam corresponder à mesma lente do conjunto.
+    if ((f.tipoLente.length || f.polarizado.length) &&
+        !lentesDoProduto(p.tipo_lente, p.polarizado).some(l =>
+          (!f.tipoLente.length || anyOf(f.tipoLente, [l.tipo.trim(), l.cor.trim()])) &&
+          (!f.polarizado.length || f.polarizado.includes(l.polarizado || "")))) return false;
     if (f.ponteArmacao.length && !f.ponteArmacao.includes(p.ponte_armacao || "")) return false;
 
     // Armações sem tipo de haste informado são "Comum".

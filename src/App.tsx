@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { createBrowserRouter, RouterProvider } from "react-router-dom";
+import { Suspense } from "react";
+import { createBrowserRouter, RouterProvider, useLocation } from "react-router-dom";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -13,6 +14,7 @@ import Login from "./pages/Login";
 import NotFound from "./pages/NotFound";
 
 // Cada tela vira um arquivo próprio, baixado só quando a rota é aberta.
+const VendedoresExternos = lazyWithRetry(() => import("./pages/VendedoresExternos"));
 const Dashboard = lazyWithRetry(() => import("./pages/Dashboard"));
 const PDV = lazyWithRetry(() => import("./pages/PDV"));
 const Produtos = lazyWithRetry(() => import("./pages/Produtos"));
@@ -35,6 +37,18 @@ const Fornecedores = lazyWithRetry(() => import("./pages/Fornecedores"));
 
 const queryClient = new QueryClient();
 
+const Instalacoes = lazyWithRetry(() => import("./pages/Instalacoes"));
+const EstacaoElgin2 = lazyWithRetry(() => import("./pages/EstacaoElgin2"));
+function AreaDaLoja() {
+  const { pathname, search } = useLocation();
+  if (pathname === "/produtos" && search === "?estacao=elgin2") {
+    return <ProtectedRoute module="produtos" action="view">
+      <Suspense fallback={<p>Abrindo a estação da Elgin…</p>}><EstacaoElgin2 /></Suspense>
+    </ProtectedRoute>;
+  }
+  return <AppLayout />;
+}
+
 const router = createBrowserRouter([
   {
     path: "/login",
@@ -43,15 +57,17 @@ const router = createBrowserRouter([
   {
     element: (
       <ProtectedRoute>
-        <AppLayout />
+        <AreaDaLoja />
       </ProtectedRoute>
     ),
     children: [
       { path: "/", element: <ProtectedRoute module="dashboard" action="view"><Dashboard /></ProtectedRoute> },
       { path: "/pdv", element: <ProtectedRoute module="pdv" action="view"><PDV /></ProtectedRoute> },
+      { path: "/instalacoes", element: <Instalacoes /> },
       { path: "/produtos", element: <ProtectedRoute module="produtos" action="view"><Produtos /></ProtectedRoute> },
       { path: "/clientes", element: <ProtectedRoute module="clientes" action="view"><Clientes /></ProtectedRoute> },
       { path: "/funcionarios", element: <ProtectedRoute module="funcionarios" action="view"><Funcionarios /></ProtectedRoute> },
+      { path: "/vendedores-externos", element: <VendedoresExternos /> },
       { path: "/vendas", element: <ProtectedRoute module="vendas" action="view"><Vendas /></ProtectedRoute> },
       { path: "/estoque", element: <ProtectedRoute module="estoque" action="view"><Estoque /></ProtectedRoute> },
       { path: "/caixa", element: <ProtectedRoute module="caixa" action="view"><Caixa /></ProtectedRoute> },

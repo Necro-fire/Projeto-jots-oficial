@@ -13,7 +13,9 @@
     "test:watch": "vitest",
     "prebuild": "node scripts/leitor.mjs",
     "predev": "node scripts/leitor.mjs",
-    "prebuild:dev": "node scripts/leitor.mjs"
+    "prebuild:dev": "node scripts/leitor.mjs",
+    "check": "tsc --noEmit -p tsconfig.app.json",
+    "test:externos": "vitest run src/test/externo.test.tsx src/test/gestaoExterna.test.tsx && node scripts/teste-gestao.mjs && node scripts/teste-desempenho.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.10.0",

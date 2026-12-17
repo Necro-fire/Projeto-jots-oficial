@@ -1,4 +1,5 @@
 import { createContext, useContext, useState, useEffect, type ReactNode } from "react";
+import { cadastroFiliais } from "@/lib/piloto";
 import { useAuth } from "@/contexts/AuthContext";
 
 export type FilialId = "1" | "2" | "3" | "all";
@@ -8,7 +9,10 @@ export interface Filial {
   name: string;
 }
 
-const allFiliais: Filial[] = [
+const allFiliais: Filial[] = cadastroFiliais ? [
+  { id: "1", name: "Matriz · Duas Nações" },
+  { id: "2", name: "Teresina" },
+] : [
   { id: "1", name: "Filial 1" },
   { id: "2", name: "Filial 2" },
   { id: "3", name: "Filial 3" },

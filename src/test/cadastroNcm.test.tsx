@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within, waitFor } from "@testing-library/react";
 import Cadastro from "@/Cadastro";
 import { sugestaoFiscal } from "@/lib/fiscalFoto";
 import { cadastrarFoto } from "@/lib/cadastrarFoto";
@@ -121,7 +121,7 @@ it("releitura usa a posição no original mesmo com a haste em faixa e permite e
   vi.spyOn(faixa,"getBoundingClientRect").mockReturnValue({top:210,height:80} as DOMRect);
   fireEvent.click(faixa,{detail:1,clientY:280});
   await screen.findByDisplayValue("BR7750");
-  expect(api.ler).toHaveBeenLastCalledWith(expect.anything(),0.6);
+  expect(api.ler).toHaveBeenLastCalledWith(expect.anything(),0.6,expect.objectContaining({lente:false}));
   expect(api.rpc).not.toHaveBeenCalled();
 });
 
@@ -168,8 +168,10 @@ it("sugere uma etiqueta por peça e separa etiquetas do saldo da matriz",async()
     await screen.findByAltText(lado);
   }
   await screen.findByDisplayValue("BR7750");
-  tocar("Basic"); tocar("Receituário"); alterar("Material","TR90");
-  alterar("Cor do aro","Bege"); alterar("Cor da haste","Bege");
+  tocar("Basic"); tocar("Receituário"); tocar("Material · A conferir");
+  escolher("TR90"); escolher("Retangular"); escolher("Unissex");
+  escolher("Bege"); escolher("Bege");
+  expect(screen.getByLabelText(/Quantidade/)).toHaveFocus();
   alterar(/Quantidade/,"3");
   expect(screen.getByRole("button",{name:"Cadastrar e enviar 3 etiquetas ao PC"})).toBeTruthy();
   tocar("Neste aparelho");
@@ -183,4 +185,54 @@ it("sugere uma etiqueta por peça e separa etiquetas do saldo da matriz",async()
     _acao:"cadastrar",_quantidade:3,_etiquetas:2,_filial:"1",
     _dados:expect.objectContaining({filial_id:"1",stock:3,referencia:"BR7750",classificacao:"C4"})
   });
+});
+
+function escolher(nome:string) {
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button",{name:nome}));
+}
+async function celular(){
+  const cadastrar = vi.fn();
+  await act(async()=>{render(<Cadastro integracao={{celular:true,produtos:[],abrirExistente:vi.fn(),cadastrar}}/>)});
+  return cadastrar;
+}
+it("celular pede a categoria ausente e segue o percurso da parafusada sem salvar", async()=>{
+  const cadastrar = await celular();
+  tocar("Material · A conferir");
+  escolher("Acetato");
+  expect(screen.getByLabelText(/Código NCM/)).toHaveValue("");
+  escolher("Receituário");
+  expect(screen.getByLabelText(/Código NCM/)).toHaveValue("90031100");
+  escolher("Parafusada (Parafuso)");
+  escolher("Feminino");
+  expect(screen.getByRole("dialog",{name:"Formato do olho"})).toBeTruthy();
+  escolher("Redondo");
+  escolher("Oncinha");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByLabelText(/Quantidade/)).toHaveFocus();
+  expect(screen.queryByRole("button",{name:/Cor do aro/})).toBeNull();
+  expect(cadastrar).not.toHaveBeenCalled();
+});
+it("celular permite voltar, confirmar o mesmo valor e interromper sem apagar o anterior", async()=>{
+  await celular();
+  tocar("Formato · A conferir");
+  escolher("Quadrado");
+  escolher("Campo anterior");
+  escolher("Quadrado");
+  escolher("Masculino");
+  escolher("Voltar à ficha");
+  expect(screen.getByRole("button",{name:"Formato · Quadrado"})).toBeTruthy();
+  expect(screen.getByRole("button",{name:"Gênero · Masculino"})).toBeTruthy();
+});
+it("celular pede o tipo solar e para no NCM sem sugestão", async()=>{
+  await celular();
+  tocar("Solar");
+  tocar("Material · A conferir");
+  escolher("Bambu");
+  escolher("Só a armação");
+  expect(screen.getByLabelText(/Código NCM/)).toHaveFocus();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  tocar("Produto para o NCM · Só a armação");
+  escolher("Óculos de sol completos");
+  expect(screen.getByLabelText(/Código NCM/)).toHaveValue("90041000");
+  expect(screen.getByRole("dialog",{name:"Formato"})).toBeTruthy();
 });

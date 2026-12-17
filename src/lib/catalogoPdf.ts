@@ -3,10 +3,15 @@
 const LOTE = 6;
 
 /** O PDF só aceita JPEG aqui: PNG e WebP são convertidos, com fundo branco. */
-async function paraJpeg(foto: Blob): Promise<Blob> {
+export async function paraJpeg(foto: Blob): Promise<Blob> {
   const [a, b] = new Uint8Array(await foto.slice(0, 2).arrayBuffer());
   if (a === 0xff && b === 0xd8) return foto;
-  const imagem = await createImageBitmap(foto);
+  const imagem = new Image();
+  const url = URL.createObjectURL(foto);
+  try {
+    imagem.src=url;
+    await imagem.decode();
+  } finally { URL.revokeObjectURL(url); }
   const canvas = document.createElement("canvas");
   canvas.width = imagem.width;
   canvas.height = imagem.height;
@@ -15,7 +20,7 @@ async function paraJpeg(foto: Blob): Promise<Blob> {
   ctx.fillStyle = "#fff";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.drawImage(imagem, 0, 0);
-  imagem.close();
+
   return new Promise((resolve, reject) =>
     canvas.toBlob((jpg) => (jpg ? resolve(jpg) : reject(Error("Falha na conversão"))), "image/jpeg", 0.92),
   );

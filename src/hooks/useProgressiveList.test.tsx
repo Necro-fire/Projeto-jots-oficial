@@ -87,10 +87,24 @@ describe("useProgressiveList", () => {
     expect(result.current.visible).toHaveLength(120);
   });
 
-  it("sem IntersectionObserver mostra a lista inteira", () => {
+  it("sem IntersectionObserver usa o botão sem abrir a lista inteira", () => {
     vi.stubGlobal("IntersectionObserver", undefined);
     const { result } = renderHook(() => useProgressiveList(items, ["a"], 60));
-    expect(result.current.visible).toHaveLength(200);
-    expect(result.current.hasMore).toBe(false);
+    expect(result.current.visible).toHaveLength(60);
+    expect(result.current.hasMore).toBe(true);
+    act(() => result.current.loadMore());
+    expect(result.current.visible).toHaveLength(120);
   });
+});
+
+it("exibe 60 armações em cinco lotes de 12 sem duplicar eventos", () => {
+  const {result} = renderHook(() => useProgressiveList(items.slice(0,60), ["matriz"]));
+  attachSentinel(result);
+  expect(result.current.visible).toHaveLength(12);
+  for (const n of [24,36,48,60]) {
+    const {callback} = observers.at(-1)!;
+    act(() => {callback([{isIntersecting:true}]); callback([{isIntersecting:true}]);});
+    expect(result.current.visible).toHaveLength(n);
+  }
+  expect(result.current.hasMore).toBe(false);
 });

@@ -1,13 +1,14 @@
 import {interpretar, normalizar} from "./cadastroFoto";
 
 export function conferir(haste:string,lente:string){
- const principal=interpretar(haste), apoio=interpretar(lente);
+ const principal=interpretar(haste), apoio=interpretar(lente.trim().replace(/^100\s*%?\s*NYLON\s*/i,""));
  if(!apoio.model && /^[a-z]{2,4}[0-9]{3,6}$/i.test(lente.trim())) apoio.model=lente.trim().toUpperCase();
  const campos={...principal}, avisos:string[]=[];
  for(const [k,nome] of [["model","Modelo"],["classificacao","Cor"],["lens_size","Olho"],["bridge_size","Ponte"],["temple_size","Haste"]] as const){
    const a=principal[k], b=apoio[k];
    if(!b || normalizar(a)===normalizar(b)) continue;
-   if(!a) campos[k]=b;
+   if(!a && k!=="classificacao") campos[k]=b;
+   if(!a && k==="classificacao"){avisos.push("Confira o código C na haste ou digite manualmente.");continue;}
    avisos.push(a ? nome+" · haste "+a+" / lente "+b : nome+" · só na lente "+b);
  }
  // Uma fonte perdeu a inicial e a outra perdeu um dígito interno.

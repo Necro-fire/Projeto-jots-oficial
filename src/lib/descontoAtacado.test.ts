@@ -50,12 +50,12 @@ describe("alocarDescontos", () => {
   it("regras que cobrem o mesmo item acumulam", () => {
     const al = alocarDescontos(carrinho, [rArm, rTodos]);
     expect(al.get("1")?.discountedPrice).toBe(85);
-    expect(al.get("1")?.ruleLabel).toBe("Atacado -10% + -R$5.00");
+    expect(al.get("1")?.ruleLabel).toBe("Atacado -10% + -R$5,00");
     expect(al.get("2")?.discountedPrice).toBe(15);
   });
   it("a ordem escolhida vale no preço, no rótulo e na lista enviada ao banco", () => {
     const al = alocarDescontos(carrinho, [rTodos, rArm]);
-    expect(al.get("1")).toEqual({ discountedPrice: 85.5, ruleLabel: "Atacado -R$5.00 + -10%", regraIds: ["todos", "arm"] });
+    expect(al.get("1")).toEqual({ discountedPrice: 85.5, ruleLabel: "Atacado -R$5,00 + -10%", regraIds: ["todos", "arm"] });
     expect(al.get("2")?.regraIds).toEqual(["todos"]);
   });
   it("sem regras marcadas ninguém recebe desconto", () => {
@@ -68,7 +68,7 @@ describe("alocarDescontos", () => {
   });
   it("rótulo de uma regra mantém o formato antigo", () => {
     expect(alocarDescontos(carrinho, [rArm]).get("1")?.ruleLabel).toBe("Atacado -10%");
-    expect(alocarDescontos(carrinho, [rAcc]).get("2")?.ruleLabel).toBe("Atacado -R$2.00");
+    expect(alocarDescontos(carrinho, [rAcc]).get("2")?.ruleLabel).toBe("Atacado -R$2,00");
   });
 });
 

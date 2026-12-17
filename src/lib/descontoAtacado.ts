@@ -49,7 +49,7 @@ export function regrasAplicaveis(items: ItemDoCarrinho[], rules: DescontoAtacado
 }
 
 const textoDaRegra = (r: DescontoAtacado) =>
-  r.tipo_valor === "percentual" ? `-${r.valor_desconto}%` : `-R$${r.valor_desconto.toFixed(2)}`;
+  r.tipo_valor === "percentual" ? `-${r.valor_desconto}%` : `-R$${r.valor_desconto.toFixed(2).replace(".",",")}`;
 
 /**
  * Aplica as regras sobre um preço, na ordem da lista (a ordem em que o usuário as escolheu).

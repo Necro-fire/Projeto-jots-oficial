@@ -1,0 +1,105 @@
+/* Mesmo visual da tela de Produtos (tema escuro de src/index.css).
+   Carregado por último na Mala e na Gestão: só troca cores, fonte e cantos, sem mudar o layout. */
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+
+:root {
+  --loja-fundo: #09090b;
+  --loja-secundario: #27272a;
+  --loja-texto: #fafafa;
+  --loja-apagado: #a1a1aa;
+  --loja-azul: #2563eb;
+  --loja-azul-texto: #60a5fa;
+  --loja-sombra: 0 0 0 1px rgba(0,0,0,.06), 0 2px 4px rgba(0,0,0,.05), 0 12px 24px -4px rgba(0,0,0,.08);
+}
+
+/* Variáveis usadas pelas folhas originais */
+html:root, html .store {
+  --accent: var(--loja-azul-texto);
+  --muted: var(--loja-apagado);
+  --border: var(--loja-secundario);
+  --box: var(--loja-fundo);
+  --fg: var(--loja-texto);
+  --line: var(--loja-secundario);
+  --blue: var(--loja-azul-texto);
+  --surface: var(--loja-fundo);
+}
+html:root { background: var(--loja-fundo); color: var(--loja-texto); font-family: Inter, system-ui, sans-serif; }
+
+/* Controles: especificidade baixa de propósito, para os botões sem fundo continuarem sem fundo */
+button, input, select, textarea { border-radius: 8px; }
+button, input, select { background-color: var(--loja-fundo); border-color: var(--loja-secundario); }
+select { background-color: var(--loja-fundo); }
+html body h1 { font-size: 24px; font-weight: 600; letter-spacing: -.02em; }
+
+/* Painéis e cartões */
+html body :is(article:not(.alert), details, .cartao, .hero, .inicio22 article, .metas18 article.mes23,
+  .metas18 article.premios24, .painel21, .fin .graf, .fin .ficha, .fin.ficha, .fin.vinculo, .fin .fila:not(.revisar),
+  .fin .itemfin, .linha22, .extra22, .parcelas, .maquina14, .jt-entry, .empty7, .guide, .clientes16,
+  .pick-selected, .saldo14, .review, .meta15, .metas18 .novos20, .metas18 .simular21, .chamada18, .vinculo17,
+  .store .hero, .pick-selected .item.selected, .itens, .metas18 .registro18, .envio23 .texto23) {
+  background: var(--loja-fundo);
+  border-color: var(--loja-secundario);
+  border-radius: 12px;
+}
+html body :is(article:not(.alert), .cartao, .painel21) { box-shadow: var(--loja-sombra); }
+html body .metas18 :is(.mes23, .premios24, .simular21, .novos20) details { border-radius: 0; }
+
+/* Faixa de metas: sem brilho azul, igual aos demais cartões */
+html body .metas18 .azul21, html body .azul21 { background: var(--loja-fundo); }
+html body .azul21::before, html body .azul21::after { display: none; }
+html body .partes21 { background: var(--loja-secundario); }
+html body .hero :is(small, .line) { color: var(--loja-apagado); }
+html body .hero .valor { color: var(--loja-texto); }
+
+/* Botão principal */
+html body :is(.go:not(#_), .conta22 button:last-child, .acao-peca:enabled, .simular21 output) {
+  background: var(--loja-azul);
+  border-color: var(--loja-azul);
+  color: #fff;
+}
+html body .metas18 .rever19 > .go { background: var(--loja-azul); color: #fff; }
+
+/* Opção selecionada, como no menu principal */
+html body :is(.sel, .switch .sel, .switch button.sel, nav button.here, .store .here, .manual22 .ativa22,
+  .aba button[aria-pressed=true], .jt-entry .jt-row button[aria-pressed=true]) {
+  background: var(--loja-azul);
+  border-color: var(--loja-azul);
+  color: #fff;
+}
+html body :is(.sel, .prazos .sel) small { color: #dbeafe; }
+html body :is(.sale .pay button.sel, .sale .dividir button.sel, .meios button.sel) { color: #fff; }
+html body .linha22.marcada22, html body .card14 button[aria-pressed=true], html body .dia[aria-pressed=true] {
+  background: #2563eb1f;
+  border-color: var(--loja-azul);
+}
+
+/* Botões secundários e etiquetas */
+html body :is(.outline, .store .outline, .atalho, .atalho16 > .wide, .sale .abrir-dupla, .pick-available .pick-add,
+  .pick-selected .step button, .sale .step button:last-child:not(:disabled), .conta22 button:first-child,
+  .recibo22 button, .troca14 .foto14, .trocaBtn, #treino:not(.demo), #treino button) {
+  background: var(--loja-fundo);
+  border-color: var(--loja-secundario);
+}
+html body :is(.pill, .notice, .tag, .ico, .avatar, .mes23 .demo23) { background: var(--loja-secundario); border-color: var(--loja-secundario); }
+html body .pick-selected .selected .ico { background: var(--loja-azul); color: #fff !important; }
+html body .dia { background: var(--loja-secundario); }
+html body :is(.trilho, .meter, .traco24, .barra18, .pontos18 i:not(.sim18):not(.pend18), .fin .trilho) { background-color: var(--loja-secundario); }
+
+/* Avisos continuam coloridos, sobre o fundo neutro */
+html body :is(.brindes15, button.lembrete20, .metas18 .retornos20) { background: var(--loja-fundo); border-color: #f59e0b66; }
+
+/* Barras fixas e coluna central */
+html body header { background: var(--loja-fundo); border-color: var(--loja-secundario); }
+html body :is(nav, .dock, .bloco16 .rodape16) { background: var(--loja-fundo); border-color: var(--loja-secundario); }
+html body .stick:disabled { background: var(--loja-secundario); color: var(--loja-apagado); }
+@media (min-width: 700px) {
+  html body { background: var(--loja-fundo); }
+  html body main { background: var(--loja-fundo); border-color: var(--loja-secundario); }
+}
+@media (min-width: 801px) {
+  /* Gestão ocupa a largura toda, como Produtos */
+  html body main:has(> #conteudo) { max-width: none; padding: 16px; border: 0; }
+}
+
+/* Linhas de lista que são <details>: só o traço, sem cantos */
+html body details:is(.evento, .envio23 details) { border-radius: 0; background: none; }

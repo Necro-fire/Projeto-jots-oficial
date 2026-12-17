@@ -133,7 +133,7 @@ export async function barras(canvas: HTMLCanvasElement) {
   return [...new Set(leituras.map((l) => l.text))];
 }
 
-export async function iniciarOCR(): Promise<Worker> {
+export async function iniciarOCR(modo?: "cadastro"): Promise<Worker> {
   const t = await import("tesseract.js");
   const base = location.origin + "/leitor";
   const worker = await t.createWorker("eng", 1, {
@@ -142,12 +142,19 @@ export async function iniciarOCR(): Promise<Worker> {
     corePath: base + "/tesseract-core-lstm.wasm.js",
     langPath: base,
     gzip: false,
-    cacheMethod: "none",
+    // O cache guarda apenas os dados de idioma distribuídos com o site.
+    cacheMethod: modo === "cadastro" ? "write" : "none",
+    cachePath: "jots-leitor-eng-best-int-v1",
     errorHandler: () => {},
   });
-  await worker.setParameters({
-    tessedit_pageseg_mode: t.PSM.SINGLE_LINE,
-    tessedit_char_whitelist: "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789- ",
-  });
-  return worker;
+  try {
+    await worker.setParameters({
+      tessedit_pageseg_mode: t.PSM.SINGLE_LINE,
+      tessedit_char_whitelist: "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789- ",
+    });
+    return worker;
+  } catch (erro) {
+    await worker.terminate();
+    throw erro;
+  }
 }

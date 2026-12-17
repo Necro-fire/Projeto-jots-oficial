@@ -16,9 +16,10 @@ import { cn } from "@/lib/utils";
 import { normalizeSearchText } from "@/lib/productSearch";
 import {
   CATEGORIAS_IDADE, GENEROS, ESTILOS, TODAS_CORES,
-  MATERIAIS_ARO, MATERIAIS_HASTE, TIPOS_LENTE,
+  MATERIAIS_ARO, MATERIAIS_HASTE,
   TIPOS_HASTE, PONTES_ARMACAO,
 } from "@/data/productConstants";
+import { opcoesSolar } from "@/lib/especificacaoFoto";
 import { ACESSORIOS_CATEGORIAS, getTiposByCategoria } from "@/data/accessoryConstants";
 import {
   applyProductFilters, countActiveFilters, createEmptyFilters, lensTypesOf, splitValues,
@@ -216,9 +217,10 @@ interface ProductFiltersProps {
   products?: FilterableProduct[];
   /** Mostra o seletor de ordem de exibição (A–Z / mais recentes). */
   showSort?: boolean;
+  aoAbrir?: () => void;
 }
 
-export function ProductFilters({ filters, onChange, products = [], showSort = false }: ProductFiltersProps) {
+export function ProductFilters({ filters, onChange, products = [], showSort = false, aoAbrir }: ProductFiltersProps) {
   const { selectedFilial, filiais } = useFilial();
   const filialLocked = selectedFilial !== "all";
   // Filtrar por custo exige a mesma permissão de ver o custo do produto.
@@ -271,7 +273,7 @@ export function ProductFilters({ filters, onChange, products = [], showSort = fa
       coresHaste: mergeOptions(TODAS_CORES, flat(frames, p => splitValues(p.cor_haste))),
       materiaisAro: mergeOptions(MATERIAIS_ARO, frames.map(p => p.material_aro || "")),
       materiaisHaste: mergeOptions(MATERIAIS_HASTE, frames.map(p => p.material_haste || "")),
-      tiposLente: mergeOptions(TIPOS_LENTE, flat(frames, p => lensTypesOf(p.tipo_lente))),
+      tiposLente: mergeOptions(opcoesSolar, flat(frames, p => lensTypesOf(p.tipo_lente))),
       pontes: mergeOptions(PONTES_ARMACAO, frames.map(p => p.ponte_armacao || "")),
       categoriasAcessorio: mergeOptions(ACESSORIOS_CATEGORIAS.map(c => c.nome), accessories.map(p => p.categoria_acessorio || "")),
       coresAcessorio: mergeOptions(
@@ -436,7 +438,7 @@ export function ProductFilters({ filters, onChange, products = [], showSort = fa
 
   return (
     <div className="flex flex-wrap gap-2">
-      <div className="relative flex-1 min-w-[200px]">
+      <div className="relative flex-1 basis-full sm:basis-0 min-w-[200px]">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
         <Input
           ref={searchInputRef}
@@ -449,7 +451,7 @@ export function ProductFilters({ filters, onChange, products = [], showSort = fa
 
       {showSort && (
         <Select value={filters.ordenacao} onValueChange={(v) => onChange({ ...filters, ordenacao: v as ProductOrdenacao })}>
-          <SelectTrigger className="h-9 w-[11.5rem] text-sm" aria-label="Ordenar produtos por">
+          <SelectTrigger className="h-9 flex-1 min-w-0 text-sm sm:flex-none sm:w-[11.5rem]" aria-label="Ordenar produtos por">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -458,14 +460,14 @@ export function ProductFilters({ filters, onChange, products = [], showSort = fa
         </Select>
       )}
 
-      <label className="flex items-center gap-2 h-9 px-2 rounded-md border text-caption text-muted-foreground cursor-pointer select-none">
+      <label className="order-1 w-full sm:order-none sm:w-auto flex items-center gap-2 h-9 px-2 rounded-md border text-caption text-muted-foreground cursor-pointer select-none">
         <Switch checked={quickSearch} onCheckedChange={setQuickSearch} aria-label="Pesquisa rápida" />
         Pesquisa rápida
       </label>
 
-      <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (o) { setDraft({ ...filters }); setPriceError(""); setCostError(""); } }}>
+      <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (o) { aoAbrir?.(); setDraft({ ...filters }); setPriceError(""); setCostError(""); } }}>
         <DialogTrigger asChild>
-          <Button variant="outline" size="sm" className="h-9 gap-1.5">
+          <Button variant="outline" size="sm" className={`h-9 gap-1.5 ${showSort ? "" : "flex-1 sm:flex-none"}`}>
             <Filter className="h-3.5 w-3.5" />
             Filtros
             {activeCount > 0 && (
@@ -526,10 +528,10 @@ export function ProductFilters({ filters, onChange, products = [], showSort = fa
                     <MultiSelectFilter label="Material Haste" values={draft.materialHaste}
                       onChange={setList("materialHaste")} options={available.materiaisHaste} />
                   </div>
-                  <MultiSelectFilter label="Tipo de Lente" values={draft.tipoLente}
+                  <MultiSelectFilter label="Cor ou tipo de lente" values={draft.tipoLente}
                     onChange={setList("tipoLente")} options={available.tiposLente} />
                   <div className="grid grid-cols-2 gap-3 items-start">
-                    <MultiSelectFilter label="Polarizado" values={draft.polarizado}
+                    <MultiSelectFilter label="Lente polarizada" values={draft.polarizado}
                       onChange={setList("polarizado")} options={["Sim", "Não"]} />
                     <MultiSelectFilter label="Ponte" allLabel="Todas" values={draft.ponteArmacao}
                       onChange={setList("ponteArmacao")} options={available.pontes} />
@@ -644,7 +646,7 @@ export function ProductFilters({ filters, onChange, products = [], showSort = fa
       </Dialog>
 
       {allChips.length > 0 && (
-        <div className="flex basis-full flex-wrap items-center gap-1.5" aria-label="Filtros ativos">
+        <div className="order-2 sm:order-none flex basis-full flex-wrap items-center gap-1.5" aria-label="Filtros ativos">
           {allChips.map(chip => (
             <Badge key={chip.id} variant="secondary" className="gap-1 pr-1 text-caption font-normal">
               {chip.text}

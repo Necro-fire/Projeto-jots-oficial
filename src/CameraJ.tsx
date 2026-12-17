@@ -1,3 +1,4 @@
+import { alturaNoVisor } from "./lib/enquadramento";
 import { useEffect, useRef, useState } from "react";
 import "./cameraJ.css";
 import { createPortal } from "react-dom";
@@ -8,8 +9,8 @@ type Vista = (typeof vistas)[number];
 const dicas = [
   "Centralize a inscrição da haste, incluindo a cor C.",
   "Opcional. Centralize só a referência impressa na lente.",
-  "Deixe a ponte no centro e os dois aros na mesma altura.",
-  "Mostre a frente de lado, com a haste à direita.",
+  "Ponte na cruz. Deixe os dois aros inteiros dentro da moldura azul.",
+  "Deixe a armação inteira dentro da moldura azul, com a haste à direita.",
 ];
 const botao = "rounded-full px-3 min-h-12 font-semibold bg-zinc-800 text-sm";
 export function recorte(w: number, h: number, z: number) {
@@ -22,16 +23,20 @@ type Track = MediaStreamTrack & {
 };
 export default function CameraJ({
   inicial,
+  refazerUma = false,
+  avulsa,
   fechar,
   usar,
 }: {
   inicial: number;
+  refazerUma?: boolean;
+  avulsa?: string;
   fechar: () => void;
   usar: (tipo: Vista, foto: string) => void;
 }) {
   const [passo, ir] = useState(inicial),
     [foto, ver] = useState(""),
-    [zoom, ampliar] = useState(1);
+    [zoom, ampliar] = useState(1.5);
   const [erro, avisar] = useState(""),
     [pronto, ok] = useState(false),
     [trava, fixar] = useState<boolean | null>(null);
@@ -116,19 +121,26 @@ export default function CameraJ({
     const c = document.createElement("canvas");
     c.width = Math.round(rect[2]);
     c.height = Math.round(rect[3]);
-    c.getContext("2d")!.drawImage(v, ...rect, 0, 0, c.width, c.height);
-    ver(c.toDataURL("image/jpeg", 0.95));
+    try {
+      c.getContext("2d")!.drawImage(v, ...rect, 0, 0, c.width, c.height);
+      const captura = c.toDataURL("image/jpeg", 0.95);
+      if (!captura || captura === "data:,") throw Error();
+      ver(captura);
+    } catch {
+      avisar("Não consegui guardar a foto. Volte à ficha e abra a câmera novamente.");
+    } finally {
+      c.width = c.height = 1;
+    }
   }
   function aceitar() {
     usar(vistas[passo], foto);
-    if (passo === 3) {
+    if (passo === 3 || refazerUma) {
       fechar();
       return;
     }
     if (trava) void foco();
     ir(passo + 1);
     ver("");
-    ampliar(1);
   }
   return createPortal(
     <div
@@ -143,8 +155,8 @@ export default function CameraJ({
     >
       <div className="j-camera-content mx-auto max-w-lg px-3">
         <div className="flex items-center justify-between">
-          <span className="text-xs tracking-widest text-emerald-300">
-            JOTS · FOTO {passo + 1} DE 4
+          <span className="text-xs tracking-widest text-blue-300">
+            JOTS · {avulsa || ("FOTO " + (passo + 1) + " DE 4")}
           </span>
           <button
             type="button"
@@ -156,16 +168,15 @@ export default function CameraJ({
           </button>
         </div>
         <div className="flex gap-2">
-          {vistas.map((k, j) => (
+          {!avulsa && vistas.map((k, j) => (
             <button
               type="button"
               key={k}
               onClick={() => {
                 ir(j);
                 ver("");
-                ampliar(1);
               }}
-              disabled={!!foto}
+              disabled={!!foto || (refazerUma && j !== inicial)}
               className={
                 "capitalize rounded-lg flex-1 py-3 " +
                 (j === passo
@@ -178,10 +189,10 @@ export default function CameraJ({
           ))}
         </div>
         <div className="j-hint flex items-center gap-2">
-        {passo===1 && !foto && <button type="button" className="text-emerald-300 shrink-0 text-sm py-2" onClick={()=>{ir(2);ampliar(1);if(trava)void foco()}}>Pular lente</button>}
+        {passo===1 && !foto && <button type="button" className="text-blue-300 shrink-0 text-sm py-2" onClick={()=>{ir(2);if(trava)void foco()}}>Pular lente</button>}
         <p aria-live="polite" className="text-sm">
-          {foto
-            ? "Confira a nitidez e veja se a peça está inteira."
+          {avulsa ? "Centralize o item e mantenha as bordas visíveis." : foto
+            ? (passo >= 2 ? "A parte clara vai para o catálogo. Confira as bordas." : "Confira a nitidez e veja se a peça está inteira.")
             : dicas[passo]}
         </p>
         </div>
@@ -196,27 +207,32 @@ export default function CameraJ({
             className="w-full h-full object-cover"
             style={{ transform: "scale(" + zoom + ")" }}
           />
-          {foto ? (
-            <img
-              alt="Conferir foto"
-              src={foto}
-              className="absolute inset-0 w-full h-full"
-            />
-          ) : (
-            <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+          {foto && (
+            <img alt="Conferir foto" src={foto} className="absolute inset-0 w-full h-full" />
+          )}
+          {avulsa ? null : passo >= 2 ? (
+            <div aria-hidden="true" className="pointer-events-none absolute inset-0 flex items-center">
               <div
-                className={
-                  "relative w-[90%] border-2 border-emerald-300 rounded-xl shadow-[0_0_0_600px_rgba(0,0,0,.4)] " +
-                  ["h-[21%]", "h-[21%]", "h-[48%]", "h-[65%]"][passo]
-                }
+                data-janela-catalogo=""
+                style={{ height: alturaNoVisor + "%" }}
+                className="relative w-full shadow-[0_0_0_600px_rgba(0,0,0,.72)]"
               >
-                {passo === 2 && (
-                  <div className="absolute left-1/2 h-full border-l border-dashed border-white/80" />
-                )}
-                {passo >= 2 && (
-                  <div className="absolute top-1/2 w-full border-t border-dashed border-white/80" />
+                {!foto && (
+                  <div className="absolute inset-x-[5%] inset-y-[6%] rounded-xl border-2 border-blue-300">
+                    {passo === 2 && (
+                      <div className="absolute left-1/2 h-full border-l border-dashed border-white/90" />
+                    )}
+                    <div
+                      style={{ top: passo === 2 ? "42%" : "50%" }}
+                      className="absolute w-full border-t border-dashed border-white/90"
+                    />
+                  </div>
                 )}
               </div>
+            </div>
+          ) : !foto && (
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+              <div className="w-[90%] h-[21%] border-2 border-blue-300 rounded-xl shadow-[0_0_0_600px_rgba(0,0,0,.4)]" />
             </div>
           )}
         </div>
@@ -236,10 +252,10 @@ export default function CameraJ({
             </button>
             <button
               type="button"
-              className={botao + " !bg-emerald-300 text-black"}
+              className={botao + " !bg-blue-600 text-white"}
               onClick={aceitar}
             >
-              {passo === 3 ? "Usar e conferir" : "Usar e avançar"}
+              {passo === 3 || refazerUma ? "Usar e conferir" : "Usar e avançar"}
             </button>
           </div>
         ) : (
@@ -249,8 +265,9 @@ export default function CameraJ({
                 <button
                   type="button"
                   key={z}
+                  aria-pressed={z === zoom}
                   className={
-                    botao + (z === zoom ? " !bg-emerald-300 text-black" : "")
+                    botao + (z === zoom ? " !bg-blue-600 text-white" : "")
                   }
                   onClick={() => ampliar(z)}
                 >

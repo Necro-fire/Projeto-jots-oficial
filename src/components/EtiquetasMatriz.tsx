@@ -1,3 +1,4 @@
+import { referenciaAcessorio } from "@/lib/etiquetaAcessorio";
 import { useState, useEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -6,17 +7,34 @@ import { despacharNaElgin, imprimir, svgEtiqueta, type EtiquetaJ } from "@/lib/e
 import { ModalImprimirEtiqueta } from "./ModalImprimirEtiqueta";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "./ui/dialog";
-import { nomeFilialPiloto } from "@/lib/piloto";
+import { nomeFilialPiloto, filialRpc, apenasMatriz } from "@/lib/piloto";
 
 type Pedido = EtiquetaJ & {id:number;ocupada:boolean};
 type Lote = {itens:Pedido[];reserva:string};
 
+// Na fila original a referência de um acessório é o NCM. Resolver por código
+// e filial, sem usar o NCM como identificação e sem consultar para armações.
+export async function identificarAcessorios(itens:Pedido[],filial:string) {
+  const codigos=[...new Set(itens.filter(p=>!p.cor && /^\d{8}$/.test(p.modelo)).map(p=>p.barcode))];
+  if(!codigos.length) return itens;
+  const nomes=new Map<string,string>();
+  for(let i=0;i<codigos.length;i+=80){
+    const {data,error}=await supabase.from("produtos")
+      .select("barcode,model,categoria_acessorio,tipo_acessorio,variacao_acessorio")
+      .eq("filial_id",filial).eq("is_acessorio",true).in("barcode",codigos.slice(i,i+80));
+    if(error) throw Error("Confira as fichas de acessórios.");
+    for(const p of data||[]) nomes.set(p.barcode,referenciaAcessorio(p));
+  }
+  if(codigos.some(c=>!nomes.has(c))) throw Error("Acessório não localizado na filial.");
+  return itens.map(p=>nomes.has(p.barcode)?{...p,modelo:nomes.get(p.barcode)!}:p);
+}
+
 async function fila(acao:"listar"|"reservar"|"confirmar"|"liberar",filial:string,lote?:Lote){
   const {data,error}=await (supabase as any).rpc("etiquetas_matriz",{
-    _acao:acao,_filial:filial,...(lote?{_ids:lote.itens.map(p=>p.id),_reserva:lote.reserva}:{})
+    _acao:acao,...filialRpc(filial),...(lote?{_ids:lote.itens.map(p=>p.id),_reserva:lote.reserva}:{})
   });
   if(error) throw Error(error.message);
-  return data as Pedido[];
+  return acao==="listar"?identificarAcessorios(data as Pedido[],filial):data as Pedido[];
 }
 
 const total=(l:EtiquetaJ[])=>l.reduce((s,p)=>s+p.quantidade,0);
@@ -24,7 +42,8 @@ const dica="Papel JOTS 95 × 12 mm, escala 100%, sem margens ou cabeçalhos. Tod
 
 // Só processa IDs que surgirem depois da ativação nesta página.
 // A reserva do banco impede duas estações de despacharem o mesmo pedido.
-function ReceberNoPC({filial, consultar, bloqueado, aoMudar}:{
+function ReceberNoPC({filial, consultar, bloqueado, aoMudar, contaEstacao}:{
+  contaEstacao?:string;
   filial:string;
   consultar:()=>Promise<Pedido[]>;
   bloqueado:boolean;
@@ -41,7 +60,18 @@ function ReceberNoPC({filial, consultar, bloqueado, aoMudar}:{
     sessao.current=undefined;
   },[]);
 
+  const chave=filial==="2" && contaEstacao ? "jots:elgin2:receber:"+contaEstacao : "";
+  const [armazenamento, falhou]=useState(false);
+  function lembrar(ativo:boolean){
+    if(!chave)return;
+    try{
+      if(ativo)localStorage.setItem(chave,"sim");
+      else localStorage.removeItem(chave);
+      falhou(false);
+    }catch{falhou(true)}
+  }
   function parar(motivo=""){
+    lembrar(false);
     sessao.current?.abort();
     sessao.current=undefined;
     aoMudar(false);
@@ -81,13 +111,15 @@ function ReceberNoPC({filial, consultar, bloqueado, aoMudar}:{
         // Só os pedidos anteriores à ativação precisam voltar ao servidor.
         const reserva=crypto.randomUUID();
         const {data,error}=await (supabase as any).rpc("proxima_etiqueta_matriz",{
-          _ignorar:anteriores,_reserva:reserva,_filial:filial,
+          _ignorar:anteriores,_reserva:reserva,...filialRpc(filial),
         });
         if(error||!Array.isArray(data)||data.length>1)throw Error("Fila indisponível");
         const p:Pedido|undefined=data[0];
         if(p){
           if(p.ocupada||anteriores.includes(p.id)||despachados.has(p.id))throw Error("Confira a fila.");
           const lote={itens:[p],reserva};
+          try { lote.itens=await identificarAcessorios(lote.itens,filial); }
+          catch(erro){await fila("liberar",filial,lote);throw erro}
           if(signal.aborted){
             await fila("liberar",filial,lote);
             return;
@@ -100,7 +132,7 @@ function ReceberNoPC({filial, consultar, bloqueado, aoMudar}:{
           await fila("confirmar",filial,lote);
           iniciou=false;
           if(signal.aborted)return;
-          registrar([p.modelo,p.cor,p.barcode,p.quantidade+" un."].filter(Boolean).join(" · "));
+          registrar([lote.itens[0].modelo,p.cor,p.barcode,p.quantidade+" un."].filter(Boolean).join(" · "));
           revisar=true; // busca o próximo sem aguardar o intervalo de segurança
         }
         if(signal.aborted)return;
@@ -119,6 +151,7 @@ function ReceberNoPC({filial, consultar, bloqueado, aoMudar}:{
       const antigos=await atualizar.current();
       if(signal.aborted)return;
       anteriores=antigos.map(p=>p.id);
+      lembrar(true);
       mudar("ativa");
       // Um aviso apenas antecipa a consulta. Dados e permissões vêm da fila.
       agendar(1000);
@@ -126,7 +159,7 @@ function ReceberNoPC({filial, consultar, bloqueado, aoMudar}:{
       window.addEventListener("online",acordar,{signal});
       document.addEventListener("visibilitychange",acordar,{signal});
       try{
-        const canal=supabase.channel("jots-fila-"+filial,{config:{private:true}});
+        const canal=supabase.channel(apenasMatriz?"jots-fila-matriz":"jots-fila-"+filial,{config:{private:true}});
         signal.addEventListener("abort",()=>{void supabase.removeChannel(canal)},{once:true});
         canal.on("broadcast",{event:"novo"},acordar).subscribe();
       }catch{/* Continua a consulta periódica se o canal não estiver disponível. */}
@@ -134,10 +167,24 @@ function ReceberNoPC({filial, consultar, bloqueado, aoMudar}:{
       if(!signal.aborted)parar("Não consegui iniciar a recepção. Confira a conexão e tente de novo.");
     }
   }
+  const iniciar=useRef(ativar);
+  iniciar.current=ativar;
+  useEffect(()=>{
+    if(!chave)return;
+    try{
+      if(localStorage.getItem(chave)==="sim") void iniciar.current();
+    }catch{falhou(true)}
+  },[chave]);
+  const [orientar,mostrar]=useState(false);
   return <div className="space-y-2 px-3 pb-3">
     <div className="flex flex-wrap items-center gap-3">
       {fase==="off"?
-        <Button disabled={bloqueado} onClick={()=>void ativar()}>Receber do celular</Button>:
+        <>
+          {filial==="2" && !chave && !bloqueado &&
+            <Button asChild><a href="jots-elgin2://abrir/" onClick={()=>mostrar(true)}>Abrir Elgin 2</a></Button>}
+          <Button variant={filial==="2"&&!chave?"outline":"default"} disabled={bloqueado}
+            onClick={()=>void ativar()}>{chave?"Ativar e lembrar neste PC":"Receber do celular"}</Button>
+        </>:
         <>
           <span role="status" className="font-semibold text-emerald-400">
             {fase==="iniciando"?"Conectando…":fase==="enviando"?"Enviando à Elgin…":"Aguardando o celular"}
@@ -145,12 +192,32 @@ function ReceberNoPC({filial, consultar, bloqueado, aoMudar}:{
           <Button variant="outline" disabled={fase==="enviando"} onClick={()=>parar()}>Pausar</Button>
         </>}
     </div>
+    {armazenamento && <p role="alert">O navegador bloqueou a preferência. Confira a recepção ao reabrir.</p>}
+    {filial==="2" && !chave && fase==="off" && <p className="text-sm text-muted-foreground">
+      {orientar ? "Confirme a abertura no Windows. Se nada abrir, use o atalho JOTS Elgin 2 na área de trabalho. Confira “Aguardando o celular” na janela da Elgin." :
+      "No PC da impressora, use Abrir Elgin 2 com o pacote V3. Receber do celular usa esta aba e pode pedir confirmação."}
+    </p>}
     {erro && <p role="alert" className="text-red-400">{erro}</p>}
     <p className="text-sm text-muted-foreground">{fase==="off"?
-      "Use o atalho exclusivo de etiquetas da loja no PC da Elgin. Só os novos pedidos serão enviados automaticamente.":
+      "Ative a recepção antes de enviar. Os pedidos antigos ficam na fila manual.":
       "Deixe esta página aberta. Pedidos anteriores continuam na fila manual."}</p>
+    {!chave && <details className="text-sm">
+      <summary className="cursor-pointer text-blue-400 py-1">Como imprimir sem clicar no PC?</summary>
+      <ol className="list-decimal pl-5 space-y-1 text-muted-foreground">
+        <li>Pause a recepção nas outras janelas. Uma aba comum do Chrome pode pedir confirmação a cada etiqueta.</li>
+        {filial==="2" && <li>Na V3, instale uma vez no computador da Elgin. Use “Abrir Elgin 2” e, na janela da estação, “Ativar e lembrar neste PC”. Deixe a outra aba com a recepção desligada.</li>}
+        <li>{filial==="2"?"Na versão anterior, abra ":"Abra "}{filial==="2" ? "Elgin-Filial2.cmd" : filial==="1" ? "Elgin-Matriz.cmd" : "o atalho da Elgin desta filial"} no PC da impressora. Se aparecer a configuração, imprima uma etiqueta de teste, feche a janela e abra o atalho de novo.</li>
+        <li>Após o aviso de modo direto, use só a janela sem barra de endereço. Confira a filial e ative “Receber do celular”. Teste com um pedido novo.</li>
+        <li>Se já imprimiu, não repita o cadastro. Confira a fila antes de reimprimir.</li>
+      </ol>
+    </details>}
     {ultimo && <p className="text-sm break-words">Último envio ao Chrome · {ultimo}. Confira o papel antes de reimprimir.</p>}
   </div>;
+}
+
+export function RecepcaoElgin2({conta}:{conta:string}){
+  return <ReceberNoPC key={conta} filial="2" contaEstacao={conta}
+    consultar={()=>fila("listar","2")} bloqueado={false} aoMudar={()=>{}}/>;
 }
 
 export function FilaEtiquetas({estacao=false,filial="1"}:{estacao?:boolean;filial?:string}){
@@ -225,7 +292,7 @@ export function FilaEtiquetas({estacao=false,filial="1"}:{estacao?:boolean;filia
   </div>;
 }
 
-export function ReimprimirEtiqueta({item,fechar,produtoMatriz,filial="1"}:{item:EtiquetaJ;fechar:()=>void;produtoMatriz?:string;filial?:string}){
+export function ReimprimirEtiqueta({item,fechar,produtoMatriz,filial="1",novaFila=false}:{novaFila?:boolean;item:EtiquetaJ;fechar:()=>void;produtoMatriz?:string;filial?:string}){
   const [antiga,alternar]=useState(false);
   const [qtd,setQtd]=useState(String(item.quantidade));
   const [enviando,aguardar]=useState(false);
@@ -245,7 +312,8 @@ export function ReimprimirEtiqueta({item,fechar,produtoMatriz,filial="1"}:{item:
     avisar("");
     try{
       chave.current??=crypto.randomUUID();
-      const {data,error}=await (supabase as any).rpc("reimprimir_etiqueta_matriz",{
+      const {data,error}=await (supabase as any).rpc(novaFila?"jots_foto_filial":"reimprimir_etiqueta_matriz",{
+        ...(novaFila?{_filial:filial,_dados:null,_quantidade:null}:{}),
         _produto:produtoMatriz,_etiquetas:Number(qtd),_chave:chave.current,_codigo:item.barcode
       });
       if(error?.code==="42501"){avisar("Este perfil não pode enviar etiquetas a esta filial.");return}
@@ -266,7 +334,7 @@ export function ReimprimirEtiqueta({item,fechar,produtoMatriz,filial="1"}:{item:
   return <Dialog open onOpenChange={o=>{if(!o&&!trava.current)fechar()}}>
     <DialogContent className="w-[94vw] max-h-[90dvh] overflow-y-auto rounded-xl">
       <DialogTitle>Etiqueta JOTS</DialogTitle>
-      <DialogDescription>{item.modelo} · {item.cor} · {item.barcode}</DialogDescription>
+      <DialogDescription>{[item.modelo,item.cor,item.barcode].filter(Boolean).join(" · ")}</DialogDescription>
       <div className="bg-white rounded-md" dangerouslySetInnerHTML={{__html:svg}}/>
       {pedido ? <>
         <div role="status" className="rounded-xl p-4 space-y-2 bg-emerald-950 text-emerald-100">

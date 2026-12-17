@@ -1,0 +1,89 @@
+.jt,.jt-abas,.jt-lojas{
+  --borda:hsl(var(--border)); --aux:hsl(var(--muted-foreground)); --card-j:hsl(var(--card));
+  --link:#1858c7; --trilho:hsl(var(--muted)); --tom:#157958;
+  font-size:14px;line-height:1.4;min-width:0
+}
+.dark :is(.jt,.jt-abas,.jt-lojas){--link:#96bfff;--tom:#6ee7c4;--trilho:#273447;--card-j:#12151b}
+.jt button,.jt summary,.jt select,.jt input,.jt-abas button,.jt-lojas button{cursor:pointer;touch-action:manipulation}
+.jt button:disabled{cursor:default;opacity:.32}
+.jt-abas,.jt-periodos,.jt-lojas{display:flex;gap:4px;align-items:stretch}
+.jt-abas,.jt-lojas{background:hsl(var(--muted)/.62);border-radius:14px;padding:4px}
+.jt-abas button,.jt-periodos button,.jt-lojas button{font-weight:550;border-radius:10px;min-height:40px;flex:1;display:flex;align-items:center;justify-content:center;gap:7px;color:var(--aux)}
+.jt-abas button[aria-pressed=true],.jt-lojas button[aria-pressed=true]{background:#2864dd;color:white;box-shadow:0 2px 5px #050d231c}
+.jt-lojas button{font-size:clamp(12px,3.4vw,14px)}
+.jt{font-variant-numeric:tabular-nums}
+.jt-periodos{gap:6px}
+.jt-periodos button{border:1px solid var(--borda);color:inherit;font-size:13px}
+.jt-periodos button[aria-pressed=true]{color:var(--link);border-color:var(--link);background:#3b82f61c}
+.jt-nav,.jt-data,.jt-nav button,.jt-titulo,.jt-titulo label,.jt-faixa,.jt-pessoa,.jt-parte,.jt-loja,.jt h3,.jt-detalhe p{display:flex;align-items:center;gap:8px}
+.jt-nav{margin:8px 0 0;gap:3px}
+.jt-nav button{height:42px;width:38px;justify-content:center}
+.jt-nav button:last-child{margin-left:4px;color:var(--link)}
+.jt-data,.jt-titulo label{position:relative;min-height:40px;justify-content:center;font-weight:550}
+.jt-data{flex:1;font-size:14px}
+.jt-data input,.jt-titulo select{position:absolute;inset:0;width:100%;height:100%;opacity:0}
+.jt-data input::-webkit-calendar-picker-indicator{position:absolute;inset:0;width:100%;height:100%;cursor:pointer}
+.jt :focus-visible,.jt-data:focus-within,.jt-titulo label:focus-within{outline:2px solid var(--link);outline-offset:2px}
+.jt-hoje{display:block;color:var(--link);font-size:13px;margin:auto;padding:6px}
+.jt-titulo{justify-content:space-between;margin-top:6px}
+.jt-titulo h2{font-size:clamp(17px,4.9vw,23px);font-weight:680;letter-spacing:-.04em;line-height:1.15}
+.jt-titulo label{font-size:13px;white-space:nowrap;color:var(--link);gap:3px;padding:0 4px}
+.jt-sub,.jt small,.jt-nota{color:var(--aux);font-size:13px;display:block;font-weight:400}
+.jt-sub{margin:0 0 14px}
+.jt-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;align-items:start}
+.jt-lista,.jt-lado{display:grid;gap:10px;min-width:0;grid-template-columns:minmax(0,1fr)}
+.jt-lista{gap:7px}
+.jt-linha,.jt section,.jt-vazio{background:var(--card-j);border:1px solid var(--borda);border-radius:15px;overflow:hidden;min-width:0}
+.jt summary{list-style:none;padding:13px 14px}
+.jt summary::-webkit-details-marker{display:none}
+.jt summary:hover{background:#808da30d}
+.jt-pessoa>div,.jt-loja>div,.jt-parte>div+div{flex:1;min-width:0;overflow-wrap:anywhere}
+.jt-pessoa b,.jt-loja b{font-weight:600}
+.jt-pessoa b{font-size:15px;letter-spacing:-.02em}
+.jt-pessoa strong{font-size:15px;letter-spacing:-.03em;white-space:nowrap}
+.jt-pessoa svg{flex:none;color:var(--aux)}
+.jt details[open] .jt-pessoa svg{transform:rotate(180deg)}
+.jt-pos{font-size:14px;font-weight:650;color:var(--link);width:23px}
+.jt-barra{height:4px;border-radius:5px;margin:9px 23px 0 31px;background:var(--trilho)}
+.jt-barra div{background:#72a8fd;height:100%;border-radius:inherit}
+.jt-ouro{background:radial-gradient(ellipse at 95% -20%,#2b5187 0%,transparent 74%),linear-gradient(115deg,#182e50,#101f35);border-color:#365680;color:white}
+.jt-ouro summary{padding:16px}
+.jt-ouro .jt-faixa{color:#ffda86;font-weight:650;font-size:14px;margin-bottom:10px}
+.jt-faixa span{margin-left:auto;font-size:12px;color:#cfdef4;font-weight:450}
+.jt-ouro .jt-pessoa{display:grid;grid-template-columns:minmax(0,1fr) 17px;gap:4px}
+.jt-ouro .jt-pessoa>div{display:contents}
+.jt-ouro .jt-pessoa b,.jt-ouro .jt-pessoa small{grid-column:1;overflow-wrap:anywhere}
+.jt-ouro .jt-pessoa b{font-size:19px}
+.jt-ouro .jt-pessoa strong{grid-row:2;font-weight:680;font-size:clamp(21px,6.7vw,32px);line-height:1.25;white-space:normal;overflow-wrap:anywhere}
+.jt-ouro .jt-pessoa svg{grid-row:1/4;grid-column:2}
+.jt-ouro small,.jt-ouro .jt-pessoa svg{color:#cbdcf2}
+.jt-detalhe{margin:0 15px;padding:7px 0 12px;border-top:1px solid #8491a65c;font-size:13px}
+.jt-detalhe p,.jt-loja{justify-content:space-between;padding:6px 0}
+.jt-detalhe b{font-weight:550;text-align:right}
+.jt section{padding:16px}
+.jt h3{font-size:16px;font-weight:620;letter-spacing:-.025em;margin-bottom:10px}
+.jt h3 svg,.jt-loja>b{color:var(--tom)}
+.jt-parte{gap:15px}
+.jt-parte strong{font-size:20px;letter-spacing:-.035em}
+.jt-anel,.jt-anel b{display:grid;place-items:center;border-radius:50%;width:80px;height:80px}
+.jt-anel b{width:66px;height:66px;background:var(--card-j)}
+.jt-loja{padding-top:11px;border-top:1px solid var(--borda)}
+.jt-loja+.jt-loja{margin-top:6px}
+.jt-vazio,.jt-nota,.jt-aviso,.jt p[role]{padding:10px;line-height:1.55}
+.jt-vazio{padding:32px;text-align:center}
+.jt-vazio svg{margin:0 auto 10px;color:var(--aux)}
+.jt-aviso{background:#df971919;border:1px solid #df97194d;border-radius:12px}
+@media(min-width:960px){
+ .jt-grid{grid-template-columns:minmax(0,1.45fr) minmax(290px,1fr);gap:20px}
+ .jt-periodos,.jt-nav{display:inline-flex;vertical-align:middle;width:50%;margin:0}
+ .jt-nav{padding-left:4%}
+ .jt-abas,.jt-lojas{max-width:490px}
+ .jt-titulo{margin-top:18px}
+ .jt-pessoa b,.jt-pessoa strong{font-size:17px}
+ .jt summary,.jt section{padding:17px 20px}
+}
+@media(max-width:365px){
+ .jt-pessoa{gap:5px}.jt-pos{width:17px}.jt-pessoa b,.jt-pessoa strong,.jt-data{font-size:13px}
+ .jt summary{padding:11px 9px}.jt small{font-size:12px}.jt-periodos button{font-size:12px}
+ .jt-barra{margin-left:22px}.jt-faixa span{font-size:11px}
+}

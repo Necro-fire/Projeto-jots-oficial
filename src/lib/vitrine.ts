@@ -1,3 +1,4 @@
+import { fotosExtras } from "./montagemClip";
 import { faixas } from "./precosJ";
 import { semAro } from "./cadastroFoto";
 import type { Ficha } from "./cadastroFoto";
@@ -9,6 +10,7 @@ export function vitrine(f: Ficha) {
     new Set([f.haste, f.frente, f.lateral]).size !== 3
   )
     return null;
+  const extras = f.tipo==="Clip-on" ? fotosExtras(f.lentesExtras || []) : [];
   const info = [
     f.tipo,
     f.formato,
@@ -30,7 +32,8 @@ export function vitrine(f: Ficha) {
     titulo: [f.model, f.classificacao, f.faixa && faixas.includes(f.faixa) ? f.faixa : ""].filter(Boolean).join(" · "),
     info,
     medidas,
-    fotos: [f.frente, f.lateral],
+    fotos: [f.frente, f.lateral, ...extras.map(l=>l.src)],
+    ...(extras.length ? {extras} : {}),
   };
 }
 export type Produto = NonNullable<ReturnType<typeof vitrine>>;
@@ -72,7 +75,7 @@ export async function gerar(
   const doc = await PDFDocument.create();
   doc.setTitle("JOTS · Catálogo");
   for (const p of lista) {
-    // O PDF deve usar a mesma união suave do cadastro, mesmo com ajustes de posição.
+    // O PDF deve usar o mesmo enquadramento do cadastro, mesmo com ajustes de posição.
     const jpg = await compor(p, {
       ...padrao, ...ajustes[p.titulo], suave: true, nivel: 0,
     });

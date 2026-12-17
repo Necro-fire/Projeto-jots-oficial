@@ -1,0 +1,102 @@
+/* Só o painel visual. O PDV e os demais filtros conservam as medidas atuais. */
+@media(min-width:768px) {
+  .jr-ferramentas .jr-periodos {margin-top:12px}
+}
+@media(max-width:767px) {
+  .jr-pagina {
+    --livre:calc(var(--altura-visivel,100dvh) - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));
+    padding:6px 10px 14px;
+  }
+  .jr-pagina > :not([hidden]) ~ :not([hidden]) {margin-top:6px}
+  .jr-pagina > .jr-cabecalho {
+    position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap
+  }
+  .jr-pagina > .jt-lojas {margin-top:0!important;padding:3px;border-radius:12px}
+  .jr-pagina .jt-lojas button {min-height:36px;border-radius:9px;font-size:13px}
+  .jr-oficial > .jr-seletor {padding:6px 10px 0}
+  .jr-oficial > .jr-seletor>.grid {border-radius:12px;padding:3px}
+  .jr-oficial > .jr-seletor button {padding:5px 1px;min-height:36px;border-radius:9px;font-size:clamp(11px,3.2vw,13px)}
+  .jr-oficial .jr-pagina {padding-top:0}
+  .jr-pagina .jr-ferramentas {display:flex;align-items:center;gap:6px}
+  .jr-ferramentas .jt-abas {order:2;padding:0;background:transparent}
+  .jr-ferramentas .jt-abas button:first-child,.jr-ferramentas .jt-clientes {display:none}
+  .jr-ferramentas .jt-abas button {
+    min-height:36px;white-space:nowrap;gap:5px;padding:0 10px;font-size:13px;
+    color:#945207;border:1px solid #ce8c354d;background:#d6932a14;border-radius:9px;
+  }
+  .dark .jr-ferramentas .jt-abas button {color:#ffda86}
+  .jr-pagina .jr-periodos {display:flex;flex-wrap:nowrap;gap:4px;flex:1;min-width:0}
+  .jr-pagina .jr-periodos button {height:36px;padding:0;flex:1;min-width:0;gap:0;border-radius:9px;font-size:13px}
+  .jr-pagina .jr-periodos button:nth-child(2){flex:1.26}
+  .jr-pagina .jr-periodos button:last-child {flex:0 0 36px}
+  .jr-pagina .jr-periodos button svg {width:16px;height:16px}
+  .jr-pagina > .jr {margin-top:0!important;display:flex;flex-direction:column}
+  .jr-pagina .jr .jr-meta {margin:0;padding:0 2px}
+  .jr-pagina .jr .jr-meta small {font-size:12px}
+  .jr-pagina .jr .jr-meta button {min-height:31px}
+  .jr-pagina .jr .jr-grid {display:contents}
+  .jr-pagina .jr .jr-grid>section:not(.jr-hero) {order:3;margin-top:10px}
+  .jr-pagina .jr .jr-conferencia {order:2;margin:8px 0 0}
+  .jr-pagina .jr .jr-hero {
+    display:grid;grid-template-columns:minmax(0,1fr) auto;
+    grid-template-areas:"grafico grafico" "titulo resumo" "valor resumo" "indicadores indicadores";
+    padding:4px 12px 10px;border-radius:16px;align-items:center;
+  }
+  .jr-pagina .jr-hero>.jr-vendido {display:contents}
+  .jr-pagina .jr-hero>.jr-vendido h2 {grid-area:titulo;font-size:12px;line-height:16px;color:#c9d9f0}
+  .jr-pagina .jr-hero>.jr-vendido h2 svg,.jr-pagina .jr-hero>small {display:none}
+  .jr-pagina .jr-hero .jr-vendido button {grid-area:resumo;margin-left:5px;font-size:12px}
+  .jr-pagina .jr-hero .jr-total {grid-area:valor;font-size:clamp(21px,6.6vw,28px);line-height:1.12}
+  .jr-pagina .jr-hero .jr-indicadores {grid-area:indicadores;margin-top:7px;padding-top:6px;line-height:1.22}
+  .jr-pagina .jr-hero .jr-indicadores small {font-size:12px}
+  .jr-pagina .jr-hero .jr-indicadores b {font-size:clamp(16px,4.5vw,19px)}
+  .jr-pagina .jr-hero .jc {grid-area:grafico;margin:0 0 7px;min-width:0}
+  .jr-pagina .jc .jc-topo button {min-height:32px}
+  .jr-pagina .jc .jc-mes button {width:30px}
+  .jr-pagina .jc .jc-legenda {margin:0 0 2px;gap:2px 12px;font-size:12px}
+  .jr-pagina .jc .jc-dia {margin-top:2px;font-size:12px}
+  .jr-pagina .jc .jc-janela:not(.jc-amplo) {
+    --grafico:clamp(60px,calc(var(--livre) - 496px),128px);
+    --rotulo:var(--alto-valor,50px);
+  }
+  .jr-pagina .jc .jc-escala {margin-bottom:26px}
+  .jr-pagina .jc .jc-col::before {bottom:-24px}
+  .jr-pagina .jc .jc-eixo {top:calc(100% + 3px)}
+  .jr-pagina .jc .jc-detalhe {margin:0;padding:0 4px;border-radius:10px}
+  .jr-pagina .jc .jc-controle button {height:34px;width:32px}
+  .jr-pagina .jc .jc-controle>div {display:flex;align-items:baseline;justify-content:center;column-gap:8px;flex-wrap:wrap}
+  .jr-pagina .jc .jc-controle b {font-size:13px}
+  .jr-pagina .jc .jc-controle span {font-size:11px}
+  .jr-pagina .jc .jc-lojas {margin:0;padding:5px 0;row-gap:4px}
+  .jr-pagina .jc .jc-lojas div {display:flex;justify-content:center;align-items:center;flex-wrap:wrap;column-gap:6px}
+  .jr-pagina .jc .jc-lojas span {font-size:11px;gap:4px}
+  .jr-pagina .jc .jc-lojas b {margin:0;font-size:12px}
+  /* A mesma seleção já está no topo em JOTS inteira. */
+  .jr-pagina .jc .jc-comparar {display:none}
+}
+@media(max-width:365px) {
+  .jr-pagina .jr-periodos button,.jr-ferramentas .jt-abas button {font-size:12px}
+  .jr-ferramentas .jt-abas button {padding-inline:7px}
+  .jr-pagina .jc .jc-lojas div {flex-direction:column}
+  .jr-pagina .jc .jc-legenda {font-size:11px;column-gap:8px}
+  .jr-pagina .jr .jr-meta small {font-size:11px}
+}
+@media(max-width:767px) {
+  /* Reserve espaço para a comparação e para a liderança do dia. */
+  .jr-pagina .jc .jc-legenda ~ .jc-janela:not(.jc-amplo) {
+    --grafico:clamp(48px,calc(var(--livre) - 549px),128px);
+  }
+  .jr-pagina .jc .jc-dia ~ .jc-janela:not(.jc-amplo) {
+    --grafico:clamp(44px,calc(var(--livre) - 567px),128px);
+  }
+}
+@media(max-width:767px) and (max-height:620px) {
+  .jr-pagina .jr .jr-hero {padding:2px 10px 6px}
+  .jr-pagina .jr-hero .jr-indicadores {margin-top:3px;padding-top:3px}
+  .jr-pagina .jr-hero .jc {margin-bottom:3px}
+  .jr-pagina .jc .jc-lojas {padding:2px 0}
+  .jr-pagina .jc .jc-lojas div,.jr-pagina .jc .jc-controle>div {line-height:1.2}
+  .jr-pagina .jc .jc-escala {margin-bottom:21px}
+  .jr-pagina .jc .jc-col::before {bottom:-19px}
+  .jr-pagina .jc .jc-eixo {top:calc(100% + 1px)}
+}

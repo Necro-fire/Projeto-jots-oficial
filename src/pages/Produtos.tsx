@@ -1,7 +1,11 @@
-import { lazy } from "react";
-import { habilitarPiloto } from "@/lib/piloto";
+import { referenciaAcessorio } from "@/lib/etiquetaAcessorio";
+import { Dialog, DialogHeader, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { useFichasVisiveis } from "@/hooks/useFichasVisiveis";
+import { countActiveFilters } from "@/lib/productFilterLogic";
+import { lazy, useEffect, useRef } from "react";
+import { cadastroFiliais, FILIAIS_PILOTO, apenasMatriz, habilitarPiloto, perfilPronto, filaNova } from "@/lib/piloto";
 import { useState, useMemo, useCallback } from "react";
-import { Plus, Package, Pencil, Trash2, ShoppingCart, ImageDown, ZoomIn, Eye, Tag, FileDown } from "lucide-react";
+import { Camera, Plus, Package, Pencil, Trash2, ShoppingCart, ImageDown, ZoomIn, Eye, Tag, FileDown } from "lucide-react";
 import { WhatsAppIcon } from "@/components/icons/WhatsAppIcon";
 import { ModalImprimirEtiqueta } from "@/components/ModalImprimirEtiqueta";
 // productImageFooter is used at save-time in ProductFormDialog
@@ -42,20 +46,44 @@ export default function Produtos() {
   const [zoomImage, setZoomImage] = useState<{ url: string; name: string; category?: string; classificacao?: string; haste?: number; lente?: number; ponte?: number } | null>(null);
   const [etiquetaProduto, setEtiquetaProduto] = useState<DbProduct | null>(null);
 
-  const { data: products, refetch, loading: carregando } = useProducts();
+  const canFilterCost = hasPermission('produtos', 'view_cost');
+  const [amplo, solicitar] = useState(false);
+  const pedirTudo = useCallback(()=>solicitar(true),[]);
+  const indice = !amplo && countActiveFilters(filters,{canFilterCost})===0;
+  const { data: products, refetch, loading: carregando } = useProducts(indice);
   const piloto = habilitarPiloto(import.meta.env.VITE_JOTS_PILOTO, isAdmin, user?.id, profile?.id, !!loading || !!loadError) && canCreate;
 
+  // A conta comum não abre o painel de custos nem controla o PC da filial.
+  const cadastroDaEquipe = !isAdmin && filaNova(selectedFilial) && canCreate && hasPermission("produtos","view") &&
+    perfilPronto(import.meta.env.VITE_JOTS_PILOTO,user?.id,profile?.id,!!loading || !!loadError);
+  const podeFotografar=piloto || cadastroDaEquipe;
+  const [foto, abrirFoto] = useState("");
+  const destino = FILIAIS_PILOTO.filter(id => (!cadastroFiliais || id!=="3") && (!apenasMatriz || id === "1") &&
+    (selectedFilial === id || (selectedFilial === "all" && !apenasMatriz)) &&
+    filiais.some(f=>f.id===id));
+  const [painel, mostrarPainel] = useState(false);
+  const filialDoPainel = piloto && destino.some(id=>id===selectedFilial);
+  const etiquetaAcessorio=!!etiquetaProduto?.is_acessorio;
+  const porFila=etiquetaProduto && filaNova(etiquetaProduto.filial_id) &&
+    (!etiquetaAcessorio || (/^\d{8}$/.test(etiquetaProduto.referencia) && !etiquetaProduto.classificacao));
+  useEffect(()=>{abrirFoto("");mostrarPainel(false)},[selectedFilial,user?.id]);
+  function cadastrarNaFilial(id:string){
+    pedirTudo();
+    abrirFoto(id);
+  }
+  const botaoCadastro = "gap-1 px-2 text-xs sm:px-3 sm:text-sm bg-blue-600 hover:bg-blue-700 text-white";
   const getFilialName = (filialId: string) => filiais.find(f => f.id === filialId)?.name || filialId;
 
-  const canFilterCost = hasPermission('produtos', 'view_cost');
+
   const filtered = useMemo(
     () => sortProducts(applyProductFilters(products, filters, { canFilterCost }), filters.ordenacao),
     [products, filters, canFilterCost],
   );
 
   // Monta os cartões aos poucos: trocar de filial/filtro não remonta milhares de itens de uma vez.
-  const { visible: visibleProducts, hasMore, sentinelRef } = useProgressiveList(filtered, [selectedFilial, filters]);
+  const { visible: indices, hasMore, sentinelRef, loadMore } = useProgressiveList(filtered, [selectedFilial, filters]);
 
+  const {fichas:visibleProducts, fotos, pendente, falha, repetir} = useFichasVisiveis(indices);
   const [deleteCheck, setDeleteCheck] = useState<{ canDelete: boolean; reason?: string } | null>(null);
 
   const checkAndDelete = async (product: DbProduct) => {
@@ -108,164 +136,96 @@ export default function Produtos() {
     if (!open) setEditingProduct(null);
   };
 
-  const sanitizeName = (name: string) =>
-    name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-zA-Z0-9_-]/g, "_").replace(/_+/g, "_").replace(/^_|_$/g, "").substring(0, 50);
-
-  const toShareableBlob = async (url: string): Promise<{ blob: Blob; ext: string }> => {
-    const res = await fetch(url);
-    const original = await res.blob();
-    const type = original.type || "";
-    // PNG and JPG are universally compatible — keep as-is
-    if (type === "image/png") return { blob: original, ext: "png" };
-    if (type === "image/jpeg") return { blob: original, ext: "jpg" };
-    // Convert WebP, GIF, etc. to JPG for maximum compatibility
-    return new Promise((resolve) => {
-      const img = new Image();
-      img.crossOrigin = "anonymous";
-      img.onload = () => {
-        const canvas = document.createElement("canvas");
-        canvas.width = img.naturalWidth;
-        canvas.height = img.naturalHeight;
-        const ctx = canvas.getContext("2d")!;
-        ctx.drawImage(img, 0, 0);
-        canvas.toBlob((b) => resolve({ blob: b || original, ext: "jpg" }), "image/jpeg", 0.92);
-      };
-      img.onerror = () => resolve({ blob: original, ext: "jpg" });
-      img.src = URL.createObjectURL(original);
+  const [marcados,marcar] = useState<Set<string>>(()=>new Set());
+  const [progresso,informar] = useState("");
+  const [arquivos,preparados] = useState<File[]>([]);
+  const [pdf,escolherPdf] = useState(false);
+  const [escolhendo,escolher] = useState(false);
+  const [erroEnvio, explicar] = useState(false);
+  const escopo = useRef(0);
+  const selecionados = filtered.filter(p=>marcados.has(p.id));
+  const limpar = () => {marcar(new Set()); escolher(false); preparados([]);};
+  useEffect(()=>{
+    escopo.current++;
+    limpar();
+    escolherPdf(false);
+    informar("");
+    return ()=>{escopo.current++};
+  },[selectedFilial, filters, user?.id, canExportImage]);
+  function alternar(id:string) {
+    marcar(antes=>{
+      const novo=new Set(antes);
+      if(novo.has(id))novo.delete(id);else novo.add(id);
+      return novo;
     });
-  };
-
-  // Open the correct WhatsApp target for the current device
-  const openWhatsApp = () => {
-    const url = isMobile ? "https://wa.me/" : "https://web.whatsapp.com/";
-    return window.open(url, "_blank", "noopener,noreferrer");
-  };
-
-  // Generate a ZIP from the given files and trigger automatic download
-  const downloadZip = async (files: File[], zipName = "imagens-compartilhamento.zip") => {
-    // Bibliotecas só necessárias ao gerar o .zip: carregadas sob demanda.
-    const [{ default: JSZip }, { saveAs }] = await Promise.all([import("jszip"), import("file-saver")]);
-    const zip = new JSZip();
-    files.forEach((f, i) => {
-      // Standardize names inside the zip: produto-1.jpg, produto-2.jpg, ...
-      const ext = f.name.split(".").pop() || "jpg";
-      zip.file(`produto-${i + 1}.${ext}`, f);
-    });
-    const blob = await zip.generateAsync({ type: "blob" });
-    saveAs(blob, zipName);
-  };
-
-  // Mobile: native share sheet (with files attached, NO message). Always also generate ZIP for backup.
-  // Desktop: download ZIP + open WhatsApp Web (no pre-filled message) in parallel.
-  const shareViaWhatsApp = async (files: File[]) => {
-    // Trigger ZIP download in parallel (works on both mobile and desktop)
-    downloadZip(files).catch(() => toast.error("Erro ao gerar arquivo .zip"));
-
-    // Mobile path — native share API includes WhatsApp in the chooser and attaches files directly
-    if (isMobile && navigator.canShare && navigator.canShare({ files })) {
-      try {
-        await navigator.share({ title: "Imagens de Produtos", files });
-        return;
-      } catch (e: any) {
-        if (e.name === "AbortError") return;
-        // fall through to web fallback
+    escolher(true);
+  }
+  async function exportar(tipo:"pdf"|"fotos", itens:DbProduct[]){
+    if(!canExportImage || progresso || !itens.length)return;
+    const versao=escopo.current;
+    const atual=()=>versao===escopo.current;
+    const status=(t:string)=>{if(atual())informar(t)};
+    escolherPdf(false);
+    status("Conferindo fotos…");
+    try{
+      const urls=await fotos(itens);
+      if(!atual())return;
+      if(!urls.length){toast.error("Não há fotos para exportar.");return}
+      const avancar=(n:number)=>status("Preparando "+n+" de "+urls.length);
+      if(tipo==="pdf"){
+        const [{gerarCatalogoPdf},{saveAs}]=await Promise.all([import("@/lib/catalogoPdf"),import("file-saver")]);
+        const {pdf:arquivo,paginas,falhas}=await gerarCatalogoPdf(urls,avancar);
+        if(!atual())return;
+        saveAs(arquivo,"catalogo-jots.pdf");
+        if(falhas)toast.warning("PDF com "+paginas+" fotos. Falharam "+falhas+".");
+        else toast.success("PDF gerado com "+paginas+" fotos.");
+      }else{
+        const {prepararFotos}=await import("@/lib/exportarFotos");
+        const prontos=await prepararFotos(urls,avancar);
+        if(!atual())return;
+        explicar(false);
+        preparados(prontos);
       }
+    }catch{
+      if(atual())toast.error("Não foi possível preparar as fotos. Confira a conexão e tente novamente.");
+    }finally{status("")}
+  }
+  const n=selecionados.length;
+  const podeCompartilhar=arquivos.length>0 && !!navigator.share && !!navigator.canShare?.({files:arquivos});
+  async function compartilhar(){
+    try{
+      await navigator.share({files:arquivos,title:"Produtos JOTS"});
+      preparados([]);
+    }catch(e){if((e as Error).name!=="AbortError")explicar(true)}
+  }
+  const selecionarFotos=()=>{
+    if(n)void exportar("fotos",selecionados);
+    else {
+      escolher(true);
+      toast.info("Marque as fotos e toque em WhatsApp.");
     }
-    // Desktop path (or mobile fallback) — open WhatsApp Web/app without any message
-    openWhatsApp();
-    toast.success(
-      files.length === 1
-        ? "WhatsApp aberto — arquivo .zip baixado, anexe a imagem na conversa"
-        : `WhatsApp aberto — arquivo .zip com ${files.length} imagens baixado`
-    );
   };
-
-  const handleExportImage = useCallback(async (product: DbProduct) => {
-    if (!product.image_url) { toast.error("Produto sem imagem"); return; }
-    // Open WhatsApp immediately inside the user gesture.
-    const w = openWhatsApp();
-    if (!w) toast.error("Popup bloqueado — permita popups para este site e tente novamente");
-    try {
-      const { blob, ext } = await toShareableBlob(product.image_url);
-      const name = `produto-${product.id.slice(0, 8)}-${sanitizeName(product.model || product.referencia)}.${ext}`;
-      const mimeType = ext === "png" ? "image/png" : "image/jpeg";
-      const file = new File([blob], name, { type: mimeType });
-      if (isMobile && navigator.canShare && navigator.canShare({ files: [file] })) {
-        try { await navigator.share({ title: "Imagens de Produtos", files: [file] }); }
-        catch (e: any) { if (e.name !== "AbortError") {/* fall through to zip */} }
-      }
-      await downloadZip([file]);
-      toast.success("Arquivo .zip baixado — anexe no WhatsApp");
-    } catch { toast.error("Erro ao compartilhar imagem"); }
-  }, [isMobile]);
-
-  const [exporting, setExporting] = useState(false);
-
-  const handleExportAll = useCallback(async () => {
-    const withImages = filtered.filter(p => p.image_url);
-    if (withImages.length === 0) { toast.error("Nenhum produto com imagem para exportar"); return; }
-    // Open WhatsApp immediately inside the user gesture.
-    const w = openWhatsApp();
-    if (!w) toast.error("Popup bloqueado — permita popups para este site e tente novamente");
-    setExporting(true);
-    try {
-      const files: File[] = [];
-      await Promise.all(withImages.map(async (p) => {
-        try {
-          const { blob, ext } = await toShareableBlob(p.image_url);
-          const name = `produto-${p.id.slice(0, 8)}-${sanitizeName(p.model || p.referencia)}.${ext}`;
-          const mimeType = ext === "png" ? "image/png" : "image/jpeg";
-          files.push(new File([blob], name, { type: mimeType }));
-        } catch { /* skip failed */ }
-      }));
-      if (files.length === 0) { toast.error("Nenhuma imagem processada"); setExporting(false); return; }
-      if (isMobile && navigator.canShare && navigator.canShare({ files })) {
-        try { await navigator.share({ title: "Imagens de Produtos", files }); }
-        catch (e: any) { if (e.name !== "AbortError") {/* fall through to zip */} }
-      }
-      await downloadZip(files);
-      toast.success(`Arquivo .zip com ${files.length} imagens baixado`);
-    } catch { toast.error("Erro ao compartilhar imagens"); }
-    finally { setExporting(false); }
-  }, [filtered, isMobile]);
-
-  const [progressoPdf, setProgressoPdf] = useState<string | null>(null);
-
-  // Segue os filtros e a ordenação da tela.
-  const handleCatalogoPdf = useCallback(async () => {
-    const urls = filtered.map(p => p.image_url).filter(Boolean);
-    if (urls.length === 0) { toast.error("Nenhum produto com imagem para exportar"); return; }
-    setProgressoPdf(`0/${urls.length}`);
-    try {
-      const [{ gerarCatalogoPdf }, { saveAs }] = await Promise.all([import("@/lib/catalogoPdf"), import("file-saver")]);
-      const { pdf, paginas, falhas } = await gerarCatalogoPdf(urls, n => setProgressoPdf(`${n}/${urls.length}`));
-      saveAs(pdf, "catalogo-jots.pdf");
-      if (falhas) toast.warning(`PDF baixado com ${paginas} fotos; ${falhas} não puderam ser lidas`);
-      else toast.success(`PDF baixado com ${paginas} fotos`);
-    } catch { toast.error("Erro ao gerar o catálogo em PDF"); }
-    finally { setProgressoPdf(null); }
-  }, [filtered]);
 
   return (
     <div>
-      <FilialSelector />
+      <FilialSelector nomesMoveis={cadastroFiliais && filiais.length>1 ? {"1":"São Luís","2":"Teresina"} : undefined} />
       <div className="p-4 space-y-4">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-3 max-sm:grid max-sm:grid-cols-2 max-sm:gap-2">
           <div>
             <h1 className="text-title font-semibold tracking-tighter">Produtos</h1>
             <p className="text-ui text-muted-foreground">{filtered.length} produtos</p>
           </div>
-          <div className="flex gap-2 flex-wrap">
+          <div className="flex gap-2 flex-wrap items-center max-sm:contents">
             {canExportImage && (
-              <Button size="sm" variant="outline" className="gap-1.5 text-[#25D366] hover:text-[#25D366]" onClick={handleExportAll} disabled={exporting}>
+              <Button size="sm" variant="outline" className="gap-1.5 max-sm:text-xs max-sm:px-1 text-[#25D366] hover:text-[#25D366]" onClick={selecionarFotos} disabled={!!progresso}>
                 <WhatsAppIcon className="h-4 w-4" />
-                {exporting ? "Preparando..." : "Enviar por WhatsApp"}
+                {n ? "WhatsApp ("+n+")" : <span><span className="max-[379px]:hidden">Enviar por </span>WhatsApp</span>}
               </Button>
             )}
             {canExportImage && (
-              <Button size="sm" variant="outline" className="gap-1.5" onClick={handleCatalogoPdf} disabled={progressoPdf !== null}>
+              <Button size="sm" variant="outline" className="gap-1.5" onClick={()=>escolherPdf(true)} disabled={!!progresso || !filtered.length}>
                 <FileDown className="h-4 w-4" />
-                {progressoPdf !== null ? `Gerando ${progressoPdf}` : "Catálogo PDF"}
+                Catálogo PDF
               </Button>
             )}
             {canManageAtacado && (
@@ -274,27 +234,80 @@ export default function Produtos() {
                 Atacado
               </Button>
             )}
-            {canCreate && (
-              <Button size="sm" className="gap-1.5" onClick={() => { setEditingProduct(null); setShowForm(true); }}>
-                <Plus className="h-4 w-4" />
-                Novo Produto
+            {filialDoPainel && <Button size="sm" variant={painel?"secondary":"outline"}
+              className="gap-1.5 max-sm:order-last max-sm:col-span-2" aria-expanded={painel}
+              aria-controls={"painel-"+selectedFilial} onClick={()=>{
+                if(!painel) pedirTudo();
+                mostrarPainel(!painel);
+              }}>
+              <Tag aria-hidden/> Etiquetas, linhas e custos
+            </Button>}
+            {canCreate && <div className="flex max-sm:col-span-2 max-sm:w-full items-center gap-2">
+              <Button size="sm" className={botaoCadastro+" max-sm:flex-1"} onClick={() => { setEditingProduct(null); setShowForm(true); }}>
+                <Plus aria-hidden/> Novo Produto
               </Button>
-            )}
+              {podeFotografar && destino.length>0 && <Button size="sm" className={botaoCadastro+" max-sm:flex-1"}
+                onClick={()=>selectedFilial==="all"?abrirFoto("escolher"):cadastrarNaFilial(selectedFilial)}>
+                <Camera aria-hidden/> Cadastrar por foto
+              </Button>}
+            </div>}
           </div>
         </div>
 
-        {piloto && <PainelFiliais key={user?.id} filialAtual={selectedFilial} produtos={products} celular={isMobile} carregando={carregando}
+        <Dialog open={piloto && foto==="escolher" && selectedFilial==="all"} onOpenChange={o=>{if(!o)abrirFoto("")}}>
+          <DialogContent className="sm:max-w-sm">
+            <DialogHeader><DialogTitle>Cadastrar por foto</DialogTitle><DialogDescription>Em qual filial?</DialogDescription></DialogHeader>
+            {destino.map(id=><Button key={id} onClick={()=>cadastrarNaFilial(id)}>{getFilialName(id)}</Button>)}
+          </DialogContent>
+        </Dialog>
+        {podeFotografar && destino.length>0 && <PainelFiliais apenasCadastro={cadastroDaEquipe} podeVerCusto={canFilterCost} podeEditar={canEdit} key={user?.id} foto={destino.includes(foto as typeof destino[number])?foto:""} fecharFoto={()=>abrirFoto("")} filialAtual={selectedFilial} produtos={products} celular={isMobile} expandido={painel} carregando={carregando || (indice && !!import.meta.env.VITE_SUPABASE_URL?.trim())}
           atualizar={refetch} editar={handleEdit} />}
-        {products.length > 0 && <ProductFilters filters={filters} onChange={setFilters} products={products} showSort />}
+        {(products.length > 0 || carregando) && <ProductFilters aoAbrir={pedirTudo} filters={filters} onChange={setFilters} products={products} showSort />}
 
-        {filtered.length > 0 ? (
+        {canExportImage && (escolhendo || !!progresso) && <div className="sticky top-0 z-20 bg-card border rounded-xl p-2 flex flex-wrap gap-2 items-center shadow-md">
+          <span role="status" className="mr-auto text-sm px-1">{progresso || (n ? n+" foto"+(n===1?" selecionada":"s selecionadas") : "Marque as fotos nos produtos")}</span>
+          {n>0 && <><Button size="sm" disabled={!!progresso} onClick={selecionarFotos}>WhatsApp ({n})</Button>
+          <Button size="sm" variant="outline" disabled={!!progresso} onClick={()=>void exportar("pdf",selecionados)}>PDF ({n})</Button></>}
+          <Button size="sm" variant="ghost" onClick={limpar} disabled={!!progresso}>{n?"Limpar":"Cancelar"}</Button>
+        </div>}
+        {canExportImage && <Dialog open={pdf} onOpenChange={escolherPdf}>
+          <DialogContent className="max-w-sm"><DialogHeader>
+            <DialogTitle>Catálogo PDF</DialogTitle>
+            <DialogDescription>O catálogo usa as fotos da lista filtrada, inclusive de produtos fora da tela. Produtos sem foto ficam de fora.</DialogDescription>
+          </DialogHeader>
+          {!!n && <Button onClick={()=>void exportar("pdf",selecionados)}>Somente as selecionadas ({n})</Button>}
+          {!n && <Button onClick={()=>{escolherPdf(false);escolher(true)}}>Escolher fotos</Button>}
+          <Button variant="outline" onClick={()=>void exportar("pdf",filtered)}>Toda a lista ({filtered.length} produtos)</Button>
+          </DialogContent>
+        </Dialog>}
+        {canExportImage && <Dialog open={arquivos.length>0} onOpenChange={o=>{if(!o)preparados([])}}>
+          <DialogContent className="max-w-sm"><DialogHeader>
+            <DialogTitle>Enviar por WhatsApp ({arquivos.length})</DialogTitle>
+            <DialogDescription>{podeCompartilhar&&!erroEnvio?"Toque em Compartilhar e escolha o WhatsApp e a conversa.":"Baixe as fotos e anexe na conversa. Se receber um ZIP, extraia as imagens antes de anexar."}</DialogDescription>
+          </DialogHeader>
+          {podeCompartilhar&&!erroEnvio && <Button onClick={compartilhar}>Compartilhar</Button>}
+          <Button variant="outline" onClick={async()=>{
+            try{const {baixarFotos}=await import("@/lib/exportarFotos");await baixarFotos(arquivos)}
+            catch{toast.error("Erro ao baixar as fotos.")}
+          }}>{arquivos.length===1?"Baixar foto":"Baixar fotos em ZIP"}</Button>
+          <a href={isMobile?"https://wa.me/":"https://web.whatsapp.com/"} target="_blank" rel="noopener noreferrer" className="text-center text-sm text-primary underline">Abrir WhatsApp para anexar</a>
+          </DialogContent>
+        </Dialog>}
+        {carregando && !products.length ? <p role="status">Carregando produtos…</p> : filtered.length > 0 ? (
           <>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
             {visibleProducts.map(product => {
               const productName = normalizeProductModelName(product.model) || product.referencia;
               return (
                 <div key={product.id} className="rounded-lg shadow-card bg-card p-3 group hover:shadow-md transition-shadow relative [content-visibility:auto] [contain-intrinsic-size:auto_320px]">
-                    <div className="absolute top-2 right-2 z-10 flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                  <div className="flex items-center gap-1 mb-2 empty:hidden">
+                    {canExportImage && product.image_url && <button type="button"
+                      aria-label={"Selecionar "+productName+" "+(product.classificacao||"")}
+                      aria-pressed={marcados.has(product.id)} disabled={!!progresso} onClick={()=>alternar(product.id)}
+                      className="rounded-md border px-2 py-1.5 bg-card text-xs font-medium shadow aria-pressed:bg-primary aria-pressed:text-primary-foreground">
+                      {marcados.has(product.id)?"✓ Marcada":"Selecionar"}
+                    </button>}
+                    <div className="ml-auto flex gap-1 empty:hidden">
                       {product.image_url && (
                         <Button variant="secondary" size="icon" className="h-7 w-7" title="Visualizar" onClick={() => setZoomImage({ url: product.image_url, name: productName, category: product.category, classificacao: (product as any).classificacao, haste: product.temple_size, lente: product.lens_size, ponte: product.bridge_size })}>
                           <Eye className="h-3.5 w-3.5" />
@@ -312,11 +325,12 @@ export default function Produtos() {
                       )}
                     </div>
 
-                  <div className="aspect-[3/2] rounded-md bg-secondary flex items-center justify-center overflow-hidden">
+                  </div>
+                  <div className="rounded-md bg-secondary flex items-center justify-center overflow-hidden [container-type:inline-size]">
                     {product.image_url ? (
-                      <img src={product.image_url} alt={productName} loading="lazy" decoding="async" className="w-full h-full object-cover" />
+                      <img src={product.image_url} alt={productName} loading="lazy" decoding="async" className="w-full h-auto min-h-[66.67cqw] max-h-[104cqw] object-contain" />
                     ) : (
-                      <span className="text-muted-foreground/30 text-title font-bold">{productName}</span>
+                      <span className="aspect-[3/2] w-full grid place-items-center text-muted-foreground/30 text-title font-bold">{productName}</span>
                     )}
                   </div>
                   <div className="mt-3 flex justify-between items-start gap-2">
@@ -382,7 +396,7 @@ export default function Produtos() {
                         size="icon"
                         className="h-7 w-7 text-[#25D366] hover:text-[#25D366]"
                         title="Enviar imagem por WhatsApp"
-                        onClick={(e) => { e.stopPropagation(); handleExportImage(product); }}
+                        onClick={(e) => { e.stopPropagation(); void exportar("fotos",[product]); }}
                       >
                         <WhatsAppIcon className="h-3.5 w-3.5" />
                       </Button>
@@ -401,7 +415,8 @@ export default function Produtos() {
               );
             })}
           </div>
-          {hasMore && <div ref={sentinelRef} className="h-10" aria-hidden="true" />}
+          {pendente ? falha ? <Button variant="outline" onClick={repetir}>Erro nas fichas. Tentar novamente</Button> : <p role="status">Carregando fichas…</p>
+            : hasMore && <button type="button" className="w-full py-3 text-sm text-primary" ref={sentinelRef} onClick={loadMore}>Carregar mais · {visibleProducts.length} de {filtered.length}</button>}
           </>
         ) : (
           <div className="flex flex-col items-center justify-center py-16 text-muted-foreground">
@@ -413,15 +428,15 @@ export default function Produtos() {
 
         <ProductFormDialog open={showForm} onOpenChange={handleFormClose} product={editingProduct} />
         <AtacadoDialog open={showAtacado} onOpenChange={setShowAtacado} />
-        {etiquetaProduto && (piloto && ["1","2","3"].includes(etiquetaProduto.filial_id) && !etiquetaProduto.is_acessorio && etiquetaProduto.barcode ?
-          <EtiquetaMatriz fechar={()=>setEtiquetaProduto(null)} filial={etiquetaProduto.filial_id} produtoMatriz={isMobile ? etiquetaProduto.id : undefined}
-            item={{modelo:etiquetaProduto.referencia || etiquetaProduto.model,cor:etiquetaProduto.classificacao,
+        {etiquetaProduto && (podeFotografar && (apenasMatriz?["1"]:["1","2","3"]).includes(etiquetaProduto.filial_id) && etiquetaProduto.barcode ?
+          <EtiquetaMatriz fechar={()=>setEtiquetaProduto(null)} filial={etiquetaProduto.filial_id} novaFila={!!porFila && (etiquetaAcessorio || cadastroDaEquipe)} produtoMatriz={isMobile && (porFila || !etiquetaAcessorio) ? etiquetaProduto.id : undefined}
+            item={{modelo:etiquetaAcessorio ? referenciaAcessorio(etiquetaProduto) : etiquetaProduto.referencia || etiquetaProduto.model,cor:etiquetaProduto.classificacao,
               barcode:etiquetaProduto.barcode,quantidade:1}}/> :
           <ModalImprimirEtiqueta
             open={!!etiquetaProduto}
             onClose={() => setEtiquetaProduto(null)}
             produto={{
-              nome: etiquetaProduto.model || etiquetaProduto.referencia,
+              nome: etiquetaAcessorio?referenciaAcessorio(etiquetaProduto):etiquetaProduto.model || etiquetaProduto.referencia,
               codigoBarras: etiquetaProduto.barcode || etiquetaProduto.code,
             }}
           />

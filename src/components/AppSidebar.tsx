@@ -1,4 +1,6 @@
 import {
+  BriefcaseBusiness,
+  FolderDown,
   LayoutDashboard,
   Package,
   ShoppingCart,
@@ -74,9 +76,9 @@ const comingSoonNav = [
   { title: "Certificado", icon: ShieldCheck },
 ];
 
-export function AppSidebar() {
-  const { state } = useSidebar();
-  const collapsed = state === "collapsed";
+export function AppSidebar({ treino = false }:{ treino?: boolean } = {}) {
+  const { state, isMobile, setOpenMobile } = useSidebar();
+  const collapsed = !isMobile && state === "collapsed";
   const location = useLocation();
   const { hasPermission, isAdmin, profile, signOut } = useAuth();
   const isActive = (path: string) => location.pathname === path;
@@ -87,7 +89,8 @@ export function AppSidebar() {
     return visibleItems.map((item) => (
       <SidebarMenuItem key={item.title}>
         <SidebarMenuButton asChild isActive={isActive(item.url)}>
-          <NavLink to={item.url} end>
+          <NavLink to={item.url} end aria-label={item.title} title={collapsed?item.title:undefined}
+            onClick={() => { if (isMobile) setOpenMobile(false) }}>
             <item.icon className="h-4 w-4" />
             {!collapsed && <span>{item.title}</span>}
           </NavLink>
@@ -112,7 +115,7 @@ export function AppSidebar() {
         )}
       </SidebarHeader>
 
-      <SidebarContent>
+      <SidebarContent role="navigation" aria-label="Menu principal">
         <SidebarGroup>
           <SidebarGroupLabel>Principal</SidebarGroupLabel>
           <SidebarGroupContent>
@@ -129,11 +132,15 @@ export function AppSidebar() {
           </SidebarGroup>
         )}
 
-        {managementNav.some(i => hasPermission(i.module, i.action)) && (
+        {(isAdmin || managementNav.some(i => hasPermission(i.module, i.action))) && (
           <SidebarGroup>
             <SidebarGroupLabel>Gestão</SidebarGroupLabel>
             <SidebarGroupContent>
-              <SidebarMenu>{renderNavGroup(managementNav)}</SidebarMenu>
+              <SidebarMenu>{renderNavGroup(managementNav)}
+                {treino && renderNavGroup([{title:"Mala", url:"/mala", icon:BriefcaseBusiness, module:"admin", action:"mala"}])}
+                {isAdmin && renderNavGroup([{ title: treino ? "Gestão de vendedores" : "Vendedores externos", url: "/vendedores-externos", icon: Users, module: "admin", action: "vendedores_externos" }])}
+                {isAdmin && renderNavGroup([{ title: "Instalações", url: "/instalacoes", icon: FolderDown, module: "admin", action: "instalacoes" }])}
+              </SidebarMenu>
             </SidebarGroupContent>
           </SidebarGroup>
         )}
@@ -198,7 +205,7 @@ export function AppSidebar() {
             <button
               onClick={signOut}
               className="text-muted-foreground hover:text-destructive transition-colors"
-              title="Sair"
+              title={treino ? "Reiniciar teste" : "Sair"}
             >
               <LogOut className="h-4 w-4" />
             </button>
@@ -208,7 +215,7 @@ export function AppSidebar() {
           <button
             onClick={signOut}
             className="mx-auto flex items-center justify-center h-8 w-8 rounded-md text-muted-foreground hover:text-destructive hover:bg-secondary transition-colors"
-            title="Sair"
+            title={treino ? "Reiniciar teste" : "Sair"}
           >
             <LogOut className="h-4 w-4" />
           </button>

@@ -1,10 +1,11 @@
+import type { Vetores } from "./iaJots";
 // A câmera enquadra a peça inteira em 4:3. Fotos da galeria preservam a
 // proporção e usam a região central, sem alterar os arquivos do cadastro.
 const w=320, h=240;
 type Vista = "frente"|"lateral";
 export type Aparencia = { formato?:string; aro?:string; corHaste?:string };
 
-export async function analisarFoto(url:string,vista:Vista):Promise<Aparencia>{
+export async function analisarFoto(url:string,vista:Vista, vetores?:Vetores):Promise<Aparencia>{
   const img = new Image();
   img.src=url;
   await img.decode();
@@ -15,7 +16,7 @@ export async function analisarFoto(url:string,vista:Vista):Promise<Aparencia>{
   const ctx=c.getContext("2d")!;
   const altura=img.naturalHeight*w/img.naturalWidth;
   ctx.drawImage(img,0,(h-altura)/2,w,altura);
-  return analisarAparencia(ctx.getImageData(0,0,w,h).data,vista);
+  return analisarAparencia(ctx.getImageData(0,0,w,h).data,vista,vetores);
 }
 
 function cor(d:Uint8ClampedArray,pontos:number[]) {
@@ -68,7 +69,7 @@ function reflexoDourado(d:Uint8ClampedArray){
 
 const mediana=(valores:number[])=>valores.sort((a,b)=>a-b)[Math.floor(valores.length/2)];
 
-export function analisarAparencia(d:Uint8ClampedArray,vista:Vista):Aparencia {
+export function analisarAparencia(d:Uint8ClampedArray,vista:Vista,vetores?:Vetores):Aparencia {
   const amostras:number[]=[];
   const bordas:{y:number;largura:number}[]=[];
   for(let y=38;y<204;y++){
@@ -94,11 +95,18 @@ export function analisarAparencia(d:Uint8ClampedArray,vista:Vista):Aparencia {
       if(d[i+1]<175 && Math.max(d[i-24+1],d[i+24+1])-d[i+1]>=30)amostras.push(i);
     }
   }
+  function registrarCor(){
+    if(!vetores || amostras.length<24)return;
+    const rgb=[0,1,2].map(c=>mediana(amostras.map(i=>d[i+c])));
+    if(rgb.every((v,c)=>amostras.filter(i=>Math.abs(d[i+c]-v)<=35).length>=amostras.length*.7)) vetores[vista]=rgb;
+  }
   if(vista==="lateral"){
+    registrarCor();
     const nome=cor(d,amostras);
     return {corHaste:nome || (reflexoDourado(d) ? "Dourado" : undefined)};
   }
   if(bordas.length<32)return {};
+  registrarCor();
   const topo=bordas[0].y, altura=bordas[bordas.length-1].y-topo+1;
   if(bordas.length<altura*.68)return {};
   const medir=(a:number,b:number)=>mediana(bordas.filter(p=>p.y>=topo+a*altura&&p.y<=topo+b*altura).map(p=>p.largura));
@@ -106,6 +114,7 @@ export function analisarAparencia(d:Uint8ClampedArray,vista:Vista):Aparencia {
   const proporcao=meio*.45/altura;
   let formato:string|undefined;
   if(acima && meio && abaixo && proporcao>.76 && proporcao<2.35){
+    if(vetores) vetores.forma=[proporcao,acima/meio,abaixo/meio].map(v=>Math.round(v*100));
     if(acima-abaixo>meio*.105 && acima>meio*1.02) formato="Gatinho";
     else if(Math.max(acima,abaixo)<meio*.94) formato=proporcao<1.16?"Redondo":"Oval";
     else if(Math.min(acima,abaixo)>meio*.89) formato=proporcao>1.38?"Retangular":"Quadrado";

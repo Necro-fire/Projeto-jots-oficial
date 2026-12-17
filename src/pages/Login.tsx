@@ -50,7 +50,7 @@ export default function Login() {
         setLoading(false);
         return;
       }
-      navigate('/');
+      navigate(window.location.search === '?estacao=elgin2' ? '/produtos?estacao=elgin2' : '/');
     } catch {
       toast.error('Erro ao conectar');
     }

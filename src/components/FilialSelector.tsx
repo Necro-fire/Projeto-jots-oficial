@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 interface FilialSelectorProps {
   onBeforeChange?: (newFilial: FilialId) => boolean;
   hideAll?: boolean;
+  nomesMoveis?: Partial<Record<FilialId, string>>;
 }
 
 /** Dados da empresa vinculada à filial, usados só na dica ao passar o mouse. */
@@ -68,7 +69,7 @@ function loadFilialInfo(): Promise<Record<string, FilialInfo>> {
   return infoPromise;
 }
 
-export function FilialSelector({ onBeforeChange, hideAll }: FilialSelectorProps = {}) {
+export function FilialSelector({ onBeforeChange, hideAll, nomesMoveis }: FilialSelectorProps = {}) {
   const { selectedFilial, setSelectedFilial, filiais, isFilialRestricted } = useFilial();
   const [info, setInfo] = useState<Record<string, FilialInfo>>(infoCache ?? {});
 
@@ -95,7 +96,7 @@ export function FilialSelector({ onBeforeChange, hideAll }: FilialSelectorProps 
   if (filiais.length === 0) return null;
 
   return (
-    <div className="px-4 pt-4 pb-0" onMouseEnter={ensureInfo}>
+    <div className={cn("px-4 pt-4 pb-0", nomesMoveis && "jr-seletor")} onMouseEnter={ensureInfo}>
       <div className={cn(
         "grid bg-secondary/50 rounded-lg p-0.5 w-full",
       )} style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}>
@@ -119,7 +120,10 @@ export function FilialSelector({ onBeforeChange, hideAll }: FilialSelectorProps 
                       isFilialRestricted && "cursor-default"
                     )}
                   >
-                    {opt.label}
+                    {nomesMoveis?.[opt.id] ? <>
+                      <span className="md:hidden">{nomesMoveis[opt.id]}</span>
+                      <span className="hidden md:inline">{opt.label}</span>
+                    </> : opt.label}
                   </button>
                 </span>
               </TooltipTrigger>

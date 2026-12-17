@@ -7,6 +7,10 @@ import { useFilial } from "@/contexts/FilialContext";
 import { FilialSelector } from "@/components/FilialSelector";
 import { DateRangeFilter, useDateRangeFilter } from "@/components/DateRangeFilter";
 import { supabase } from "@/integrations/supabase/client";
+import { AbasRelatorio, TopClientes } from "@/relatoriosJ/TopClientes";
+import { lerCompras } from "@/relatoriosJ/consulta";
+import Painel from "@/relatoriosJ/Painel";
+import { usePeriodoPainel } from "@/relatoriosJ/usePeriodoPainel";
 import { format } from "date-fns";
 import { toast } from "sonner";
 import { exportToExcel } from "@/lib/excelExport";
@@ -22,10 +26,16 @@ const reports = [
 ];
 
 export default function Relatorios() {
-  const { filialLabel, selectedFilial } = useFilial();
-  const { preset, range, onChange } = useDateRangeFilter();
+  const [top, mostrarTop] = useState(false);
+  const { filialLabel, selectedFilial, filiais, setSelectedFilial, isFilialRestricted } = useFilial();
+  const anterior = useDateRangeFilter();
+  const { hasPermission, isAdmin, user } = useAuth();
+  // Painel novo (visão geral, gráfico, Top 5) para administradores; os relatórios antigos ficam logo abaixo.
+  const ativo = isAdmin && hasPermission("relatorios","view");
+  const filtro = usePeriodoPainel();
+  const {preset,range,onChange} = ativo ? filtro : anterior;
+  const [aberto, alternar] = useState(false);
   const [generating, setGenerating] = useState<string | null>(null);
-  const { hasPermission } = useAuth();
   const canExport = hasPermission('relatorios', 'export');
 
   const generateReport = async (report: typeof reports[0]) => {
@@ -90,17 +100,28 @@ export default function Relatorios() {
   };
 
   return (
-    <div>
-      <FilialSelector />
-      <div className="p-4 space-y-4">
-        <div>
+    <div className={ativo ? "jr-oficial" : undefined}>
+      <FilialSelector nomesMoveis={ativo ? {"1":"São Luís","2":"Teresina",all:"JOTS inteira"} : undefined} />
+      <div className={"mx-auto max-w-7xl p-4 space-y-3" + (ativo ? " jr-pagina" : "")}>
+        <div className="jr-cabecalho">
           <h1 className="text-title font-semibold tracking-tighter">Relatórios</h1>
-          <p className="text-ui text-muted-foreground">Geração de relatórios — {filialLabel}</p>
+          <p className="text-ui text-muted-foreground">{ativo ? (top ? "Clientes" : "Vendas e reposição") : "Geração de relatórios"} — {filialLabel}</p>
         </div>
 
-        <DateRangeFilter preset={preset} range={range} onChange={onChange} />
+        {ativo && <div className={top ? "" : "jr-ferramentas"}>
+          <AbasRelatorio top={top} mudar={mostrarTop} />
+          {!top && <DateRangeFilter preset={preset} range={range} onChange={onChange} compacto />}
+        </div>}
+        {ativo && top ? <TopClientes key={user?.id} filial={selectedFilial} lojas={filiais||[]} ler={lerCompras}/> : <>
+        {!ativo && <DateRangeFilter preset={preset} range={range} onChange={onChange} />}
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+        {ativo && <>
+          <Painel mudarMes={filtro.mudarMes} key={user?.id} preset={preset} comparar={isFilialRestricted || !setSelectedFilial ? undefined : ()=>setSelectedFilial("all")} filial={selectedFilial} nomeFilial={filialLabel} range={range} exportar={canExport} />
+          <Button variant="outline" className="w-full" aria-expanded={aberto} onClick={()=>alternar(!aberto)}>
+            {aberto ? "Ocultar relatórios" : "Ver relatórios completos e exportações"}
+          </Button>
+        </>}
+        {(!ativo || aberto) && <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {reports.map((report) => {
             const Icon = report.icon;
             const isGenerating = generating === report.key;
@@ -129,7 +150,8 @@ export default function Relatorios() {
               </Card>
             );
           })}
-        </div>
+        </div>}
+        </>}
       </div>
     </div>
   );

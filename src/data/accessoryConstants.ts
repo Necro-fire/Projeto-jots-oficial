@@ -271,7 +271,7 @@ export const ACESSORIOS_CATEGORIAS: AccessoryCategory[] = [
   // ── AF — PARAFUSOS ──
   {
     nome: "Parafusos",
-    tiposVenda: ["Pacote 10", "Pacote 50", "Pacote 100"],
+    tiposVenda: ["Unidade", "Pacote 10", "Pacote 50", "Pacote 100"],
     tipos: [
       "Guia", "Rosca Soberba", "Fenda", "Estrela", "Rosca Metade", "Cabeça Maior",
       "Bob", "Liso Redondo Cabeça Maior", "Com Arruela", "Bob Rosca Metade",

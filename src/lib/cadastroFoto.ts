@@ -1,7 +1,10 @@
+import type { CategoriaIdade, LenteExtra } from "./especificacaoFoto";
 import type {Faixa} from "./precosJ";
 import { faixaSemReflexo } from "./faixa";
 import { alinhar, contraste } from "./alinhar";
-import { iniciarOCR, realcar } from "./optica";
+import { separarMedidas } from "./separadorMedidas";
+import { usarLeitor } from "./ocrCadastro";
+import { realcar } from "./optica";
 
 export const vazio = {
   model: "",
@@ -70,6 +73,14 @@ export function interpretar(texto: string) {
 export async function lerFoto(
   img: HTMLImageElement,
   centro: number | undefined,
+  opcoes?: { signal: AbortSignal; lente: boolean; parcial?: (texto: string) => void },
+) {
+  return usarLeitor(opcoes?.signal, worker => reconhecer(worker, img, centro, opcoes));
+}
+
+async function reconhecer(
+  worker: import("tesseract.js").Worker, img: HTMLImageElement,
+  centro: number | undefined, opcoes: Parameters<typeof lerFoto>[2],
 ) {
   const w = 888,
     h = 176;
@@ -78,12 +89,26 @@ export async function lerFoto(
   c.height = h;
   const ctx = c.getContext("2d")!;
   const altura = (img.naturalHeight * w) / img.naturalWidth;
-  const worker = await iniciarOCR();
+  const signal = opcoes?.signal;
+  let auxiliar: HTMLCanvasElement | undefined;
+  let reta: HTMLCanvasElement | undefined;
+  function liberar() {
+    c.width = c.height = 1;
+    if (auxiliar) auxiliar.width = auxiliar.height = 1;
+    if (reta) reta.width = reta.height = 1;
+  }
+  signal?.addEventListener("abort", liberar, {once:true});
   let melhor = "", pontos = -1;
   const votos = new Map<string, {quantidade:number; confianca:number}>();
   async function avaliar(quadro:HTMLCanvasElement) {
+    if (signal?.aborted) return true;
+    auxiliar = quadro;
     const { data } = await worker.recognize(quadro);
+    if (quadro !== c && quadro !== reta) quadro.width = quadro.height = 1;
+    auxiliar = undefined;
+    if (signal?.aborted) return true;
     const texto = data.text.trim()
+      .replace(/^100\s*%?\s*NYLON\s*/i, "")
       .replace(/^[A-Z] (?=[A-Z]{2}\d)/, "")
       .replace(/(C\d+) \d$/, "$1");
     if (!texto) return false;
@@ -99,8 +124,10 @@ export async function lerFoto(
     if (nota > pontos) {
       melhor = texto;
       pontos = nota;
+      if (r.model && campos.length >= 3 && confianca >= 80) opcoes?.parcial?.(texto);
     }
-    return campos.length === 5 && vezes >= 2 && confianca >= 70 && nota === pontos;
+    const completa = opcoes?.lente ? r.model && r.lens_size && r.bridge_size && r.temple_size : campos.length === 5;
+    return !!completa && vezes >= 2 && confianca >= 70 && nota === pontos;
   }
   function recortar(y:number) {
     ctx.fillStyle = "#fff";
@@ -110,6 +137,21 @@ export async function lerFoto(
   try {
     recortar(centro ?? .5);
     const pixels = ctx.getImageData(0,0,w,h).data;
+    const semQuadrado = separarMedidas(pixels,w,h);
+    if (semQuadrado) {
+      await avaliar(semQuadrado(0));
+      if (signal?.aborted || await avaliar(semQuadrado(.12))) return melhor;
+    }
+    if (opcoes?.lente) {
+      // A segunda linha, abaixo de "100% NYLON", costuma ter impressão escura.
+      if (await avaliar(c)) return melhor;
+      if (interpretar(melhor).model && await avaliar(realcar(c, false, false, true))) return melhor;
+      const linha = document.createElement("canvas");
+      linha.width = w;
+      linha.height = h / 2;
+      linha.getContext("2d")!.drawImage(c, 0, -h / 2);
+      if (await avaliar(linha)) return melhor;
+    }
     // A tinta branca se destaca mais no azul quando o reflexo é amarelado.
     for (const [canal,curto] of [[2,false],[2,true],[1,true],[1,false]] as const) {
       const rec = faixaSemReflexo(pixels,w,h,canal,curto);
@@ -126,18 +168,16 @@ export async function lerFoto(
       g.putImageData(im,0,0);
       if (await avaliar(out)) return melhor;
     }
-    const reta = alinhar(img, centro);
+    reta = alinhar(img, centro);
     if (reta) {
-      for (const quadro of [
-        reta,
-        contraste(reta, 45),
-        contraste(reta, 110),
-        realcar(reta, true, false),
-        realcar(reta, false, false, true),
-        realcar(reta, true, false, true, true),
-      ]) {
-        if (quadro && await avaliar(quadro)) return melhor;
-      }
+      // Produzir só a próxima variação, liberando cada imagem antes de criar outra.
+      if (await avaliar(reta)) return melhor;
+      if (await avaliar(contraste(reta, 45))) return melhor;
+      if (await avaliar(contraste(reta, 110))) return melhor;
+      if (await avaliar(realcar(reta, true, false))) return melhor;
+      if (await avaliar(realcar(reta, false, false, true))) return melhor;
+      const curva = realcar(reta, true, false, true, true);
+      if (curva && await avaliar(curva)) return melhor;
       const dados = interpretar(melhor);
       if (dados.model && dados.classificacao && dados.temple_size) return melhor;
     }
@@ -149,16 +189,13 @@ export async function lerFoto(
       recortar(y);
       const corte = realcar(c, true, false, true, true);
       if (!corte && centro === undefined && y !== 0.5) continue;
-      for (const quadro of [
-        corte || realcar(c, false, false, true),
-        ...(centro !== undefined ? [c, realcar(c, true, false)] : []),
-      ]) {
-        if (await avaliar(quadro)) return melhor;
-      }
+      if (await avaliar(corte || realcar(c, false, false, true))) return melhor;
+      if (centro !== undefined && (await avaliar(c) || await avaliar(realcar(c, true, false)))) return melhor;
     }
     return melhor;
   } finally {
-    await worker.terminate();
+    signal?.removeEventListener("abort", liberar);
+    liberar();
   }
 }
 export type Ficha = typeof vazio & {
@@ -167,6 +204,13 @@ export type Ficha = typeof vazio & {
   lateral?: string; fotoDupla?: string;
   marca?: "J";
   material?: string;
+  categoriaIdade?: CategoriaIdade;
+  materialHaste?: string;
+  tipoHaste?: string;
+  ponteArmacao?: string;
+  tipoLente?: string;
+  polarizado?: string;
+  lentesExtras?: LenteExtra[];
   formato?: string;
   formatoOlho?: string;
   genero?: string;
@@ -179,16 +223,16 @@ export type Ficha = typeof vazio & {
   texto: string;
   id: string;
 };
-export async function fotoLocal(file: File) {
+export async function fotoLocal(file: File, limite = 2400) {
   const url = URL.createObjectURL(file);
+  const c = document.createElement("canvas");
   try {
     const img = new Image();
     img.src = url;
     await img.decode();
-    const c = document.createElement("canvas");
     const fator = Math.min(
       1,
-      2400 / Math.max(img.naturalWidth, img.naturalHeight),
+      limite / Math.max(img.naturalWidth, img.naturalHeight),
     );
     c.width = Math.round(img.naturalWidth * fator);
     c.height = Math.round(img.naturalHeight * fator);
@@ -200,21 +244,26 @@ export async function fotoLocal(file: File) {
     if (foto.length < 100) throw Error();
     return foto;
   } finally {
+    c.width = c.height = 1;
     URL.revokeObjectURL(url);
   }
 }
 
 export function sugestoes(lista: Ficha[], f: Ficha) {
+  const modelo=normalizar(f.model);
+  if (!modelo || !/^C[0-9]{1,3}$/.test(f.classificacao)) return {};
   const iguais = lista.filter(
     (p) =>
-      p.marca === "J" &&
+      /^C[0-9]{1,3}$/.test(p.classificacao) && p.classificacao!==f.classificacao &&
+      (p.tipo==="Grau" || p.tipo==="Solar" || (f.tipo==="Clip-on" && p.tipo==="Clip-on")) && (!f.tipo || f.tipo===p.tipo) &&
       p.id !== f.id &&
-      normalizar(p.model) === normalizar(f.model),
+      normalizar(p.model) === modelo,
   );
   const dados: Partial<Ficha> = {};
   for (const k of [
     "tipo",
     "material",
+    "materialHaste",
     "formato",
     "genero",
     "lens_size",

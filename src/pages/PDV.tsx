@@ -1,3 +1,4 @@
+import {AbrirCaixaPDV} from "@/components/pdv/AbrirCaixaPDV";
 import { ProdutoTouch, useCatalogoTouch } from "@/components/pdv/ProdutoTouch";
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { Leitor } from "@/components/pdv/Leitor";
@@ -114,7 +115,7 @@ export default function PDV() {
 
   const { data: products, loading: carregandoProdutos, refetch: atualizarProdutos, filialDaEtiqueta } = useProducts();
   const { data: clients } = useClients();
-  const { data: descontosAtacado } = useDescontosAtacado();
+  const { data: descontosAtacado, loading: lendoRegras, erro: erroRegras, refetch: reverRegras } = useDescontosAtacado();
 
   // Auto-load consignado when navigating from Produtos Consignados
   useEffect(() => {
@@ -247,15 +248,20 @@ export default function PDV() {
     }
   };
 
+  const saleFilialId = selectedFilial === "all" ? (cart[0]?.product.filial_id ?? null) : selectedFilial;
+  const regrasDaLoja = useMemo(()=>descontosAtacado.filter(r=>r.filial_id===saleFilialId),[descontosAtacado,saleFilialId]);
+  const armacoes = cart.filter(i=>!i.product.is_acessorio).length;
+  const regraGeral = regrasDaLoja.filter(r=>r.status==="active"&&r.tipo_desconto==="todas_armacoes").sort((a,b)=>a.quantidade_minima-b.quantidade_minima)[0];
+  const faltam = regraGeral ? regraGeral.quantidade_minima-armacoes : 0;
   // Regras ativas cujo carrinho tem itens suficientes (quantidade mínima) que casam com elas
   const applicableRules = useMemo(
-    () => regrasAplicaveis(cart, descontosAtacado),
-    [cart, descontosAtacado],
+    () => consignacaoMode?[]:regrasAplicaveis(cart, regrasDaLoja),
+    [cart, regrasDaLoja,consignacaoMode],
   );
 
   // Auto-select rules or show dialog when applicable rules change
   useEffect(() => {
-    const sig = applicableRules.map(r => r.id).sort().join(",");
+    const sig = applicableRules.map(r => [r.id,r.tipo_valor,r.valor_desconto,r.quantidade_minima].join("/")).sort().join(",");
     if (sig === lastRuleSignature) return;
     setLastRuleSignature(sig);
 
@@ -331,7 +337,7 @@ export default function PDV() {
   }, [search, products, cartQtyMap, selecaoTouch]);
 
   // Lista montada aos poucos; busca por código de barras continua usando todos os produtos.
-  const { visible: visibleProducts, hasMore, sentinelRef } = useProgressiveList(
+  const { visible: visibleProducts, hasMore, sentinelRef, loadMore } = useProgressiveList(
     filteredProducts,
     [selectedFilial, search, consignacaoMode],
   );
@@ -375,11 +381,13 @@ export default function PDV() {
   };
 
   // Filial em que a venda será registrada e o estado REAL do caixa dela (banco, tempo real).
-  const saleFilialId = selectedFilial === "all" ? (cart[0]?.product.filial_id ?? null) : selectedFilial;
-  const { caixa: caixaDaVenda, loading: loadingCaixa } = useCaixaAberto(saleFilialId);
+  const { caixa: caixaDaVenda, loading: loadingCaixa, erro: erroCaixa, refetch: reverCaixa } = useCaixaAberto(saleFilialId);
   const caixaFechado = !!saleFilialId && !loadingCaixa && !caixaDaVenda;
 
+  const regraPendente = applicableRules.length===1 && !activeDiscountRules.length;
+  const bloqueado = submitting || !canSell || caixaFechado || loadingCaixa || erroCaixa || lendoRegras || erroRegras || regraPendente || showDiscountDialog;
   const finalizeSale = async () => {
+    if(bloqueado) return;
     if (!selectedClient) { toast.error("Selecione um cliente"); return; }
     if (cart.length === 0) { toast.error("Adicione produtos"); return; }
 
@@ -651,6 +659,7 @@ export default function PDV() {
 
       if (e.key === "F2") {
         e.preventDefault();
+        if(document.querySelector('[role="dialog"],[role="alertdialog"]'))return;
         if (consignacaoMode) finalizeConsignacao();
         else finalizeSale();
       } else if (e.key === "F4") {
@@ -861,7 +870,7 @@ export default function PDV() {
                   </div>
                 ))}
               </div>
-              {hasMore && <div ref={sentinelRef} className="h-10" aria-hidden="true" />}
+              {hasMore && <button type="button" ref={sentinelRef} onClick={loadMore} className="w-full min-h-11 text-sm text-primary">Carregar mais · {visibleProducts.length} de {filteredProducts.length}</button>}
               </>
             ) : (
               <div className="flex flex-col items-center justify-center h-full text-muted-foreground">
@@ -1078,6 +1087,8 @@ export default function PDV() {
 
                 <Separator />
                 <div className="space-y-1">
+                  {armacoes>0 && faltam>0 && !hasAnyWholesale && !erroRegras && !lendoRegras &&
+                    <p className="text-sm text-blue-700 dark:text-blue-300">{faltam===1?"Falta 1 armação":"Faltam "+faltam+" armações"} para o atacado</p>}
                   <div className="flex justify-between text-caption text-muted-foreground">
                     <span>{cart.length} {cart.length === 1 ? "item" : "itens"}</span>
                     {hasAnyWholesale && (
@@ -1094,9 +1105,9 @@ export default function PDV() {
                     </div>
                   )}
                   {hasAnyWholesale && totalSaved > 0 && (
-                    <div className="flex justify-between text-caption">
-                      <span className="text-success">Economia atacado</span>
-                      <span className="tabular-nums text-success">- R$ {totalSaved.toFixed(2).replace(".",",")}</span>
+                    <div className="flex justify-between text-sm rounded-lg bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 px-2 py-1.5 font-semibold">
+                      <span>Economia no atacado</span>
+                      <span className="tabular-nums">− R$ {totalSaved.toFixed(2).replace(".",",")}</span>
                     </div>
                   )}
                   {(() => {
@@ -1124,16 +1135,17 @@ export default function PDV() {
                     );
                   })()}
                 </div>
-                {caixaFechado && (
-                  <div className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-                    O caixa da filial {saleFilialId} está fechado. Abra o caixa (menu Caixa) para finalizar a venda — a sacola é mantida.
-                  </div>
-                )}
+                {erroRegras && <Button variant="outline" onClick={()=>void reverRegras()}>Recarregar descontos da filial</Button>}
+                {erroCaixa ? <Button variant="outline" onClick={()=>void reverCaixa()}>Tentar consultar o caixa novamente</Button> :
+                  caixaFechado && saleFilialId && <AbrirCaixaPDV key={saleFilialId} id={saleFilialId}
+                    nome={filiais?.find(f=>f.id===saleFilialId)?.name || "Filial "+saleFilialId}
+                    permitido={hasPermission("caixa","view") && hasPermission("caixa","manage")}
+                    atualizar={reverCaixa}/>}
                 <div className="flex gap-2">
                   <Button variant="outline" className="flex-1 h-12 md:h-10" onClick={() => { setCart([]); setCreditCardInfo(null); setBoletoInfo(null); }}>
                     Cancelar
                   </Button>
-                  <Button className="flex-1 h-12 md:h-10" onClick={finalizeSale} disabled={submitting || !canSell || caixaFechado} title={!canSell ? "Sem permissão para vender" : caixaFechado ? "Caixa fechado" : undefined}>
+                  <Button className="flex-1 h-12 md:h-10" onClick={finalizeSale} disabled={bloqueado} title={!canSell ? "Sem permissão para vender" : caixaFechado ? "Caixa fechado" : undefined}>
                     {submitting ? "Processando..." : <>Finalizar<span className="hidden md:inline"> (F2)</span></>}
                   </Button>
                 </div>

@@ -99,7 +99,7 @@ export function ClientHistoryDialog({ open, onOpenChange, clientId, clientName }
                       R$ {Number(venda.total).toFixed(2)}
                     </p>
                     <Badge variant="secondary" className="text-[10px]">
-                      {venda.origin === "bag" ? "Mala" : "Estoque"}
+                      {venda.origin === "stock" ? "Estoque" : "Outra origem"}
                     </Badge>
                   </div>
                 </div>

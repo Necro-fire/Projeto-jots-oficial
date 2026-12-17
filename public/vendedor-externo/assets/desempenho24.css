@@ -1,0 +1,63 @@
+.metas18 article.mes23{background:linear-gradient(160deg,#142844,#101b2b 14rem);border-color:#304d74;margin:14px 0}
+.mes23 .par23,.extra23{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.mes23>.par23 small,.mes23 .demo23{color:#acccff;font-size:14px}
+.mes23 select{width:auto;max-width:100%;margin:0}
+.mes23 .extra23{margin:14px 0 0;font-size:17px;font-weight:600;color:#daebff}
+.extra23 strong{color:#83f2c0;font-size:29px;letter-spacing:-.8px;line-height:1.2}
+.mes23 .numeros23{display:grid;grid-template-columns:1fr 1.2fr 1fr;margin:12px 0 16px;text-align:center;color:#bad0e8;font-size:14px}
+.numeros23>div+div{border-left:1px solid #35465c}
+.mes23 .switch{margin-bottom:10px}
+.metas18 .mes23 details,.envio23 details{margin:0;padding:0;border:0;border-radius:0;background:none}
+.metas18 .mes23 summary,.envio23 summary{font-size:14px;min-height:44px;color:#a6cdff;cursor:pointer}
+.metas18 .mes23 .extrato23 .par23{margin:6px 0}
+.metas18 .mes23 .extrato23{font-size:14px}
+.metas18 .mes23 .extrato23 small{padding:6px 0 10px}
+.metas18 .mes23 .chamada23{font-size:15px;color:#e0ecff;font-weight:600;margin:13px 0 9px}
+.metas18 .mes23 .linha23{border-top:1px solid #293c54;--tom:#9ac6ff}
+.metas18 .mes23 .alta{--tom:#72e8b5}
+.metas18 .mes23 .baixa{--tom:#ffbd72}
+.metas18 .linha23 summary{padding:11px 0;color:#f3f8ff}
+.metas18 .linha23 p{margin:0 0 9px}
+.dados23{flex:1;min-width:0}
+.dados23 .par23 span{font-weight:500;color:#cddcf0}
+.dados23 .par23 span:first-child{color:var(--tom)}
+.barra23{height:6px;border-radius:5px;background:#ffffff1f;position:relative;margin:9px 0}
+.barra23 i,.barra23 em{display:block;height:100%;background:var(--tom);border-radius:5px}
+.barra23 em{height:12px;width:2px;background:white;position:absolute;top:-3px;transform:translateX(-1px)}
+.envio23{margin:10px 0 0}
+.envio23 summary{display:flex;align-items:center;justify-content:space-between}
+.envio23 summary:after{content:'+';font-size:20px}
+.envio23 details[open] summary:after{content:'−'}
+.envio23 .texto23{padding:12px;background:#091424;color:#e5efff;font-size:15px;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text;border-radius:10px;margin-bottom:10px}
+.envio23 small{font-size:14px;color:#c6d9ef}
+.envio23 .whats23{display:flex;align-items:center;justify-content:center;background:#84efbc;border-radius:11px;color:#062c20;font-weight:700;text-decoration:none;margin:9px 0;padding:12px;min-height:48px}
+.envio23 button.wide{margin:10px 0 0}
+
+.inicio22 article.premios24,.metas18 article.premios24{
+  font-variant-numeric:tabular-nums;background:linear-gradient(130deg,#162538,#111a26 80%);border:1px solid #324965;border-radius:18px;
+  padding:16px;margin:14px 0;overflow-wrap:anywhere
+}
+.cab24,.alvo24,.ganhou24,.cab24 h2,.faixa24{display:flex;align-items:center;gap:7px}
+.cab24,.alvo24{justify-content:space-between;flex-wrap:wrap}
+.cab24 h2{font-size:18px;margin:0;line-height:1.35}
+.cab24 svg,.alvo24 span,.proxima24,.proxima24 svg{color:#ffe1a0}
+.premios24 small{font-size:14px;color:#c1d1e4;margin:0}
+.premios24 .cab24 small{color:#bcdaff}
+.alvo24{margin-top:15px;color:#dbe7f8;font-size:15px}
+.alvo24 span{white-space:nowrap}
+.alvo24 span b{font-size:21px;line-height:1}
+.traco24{height:8px;border-radius:12px;background:#324156;overflow:hidden;margin:9px 0 12px}
+.traco24 i{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#609aff,#96cdff)}
+.ganhou24,.faixa24.atual24,.faixa24.atual24 small{color:#83f2c0}
+.ganhou24{font-size:15px;font-weight:650;margin-bottom:5px}
+.ganhou24 svg,.faixa24 svg{width:17px;height:17px}
+.frase24{font-size:17px;font-weight:650;line-height:1.35;margin-bottom:4px}
+.metas18 .premios24 details{background:none;border:0;border-top:1px solid #314259;border-radius:0;padding:6px 0 0;margin:12px 0 -7px}
+.metas18 .premios24 summary{font-size:15px;color:#adceff;min-height:44px;cursor:pointer}
+.faixa24{border-top:1px solid #314259;padding:12px 0;font-size:15px;flex-wrap:wrap}
+.faixa24 b{white-space:nowrap}
+.faixa24 b:last-child{margin-left:auto}
+.faixa24 small{font-size:13px}
+.faixa24.proxima24 small{color:#ffe1a0}
+.metas18 .premios24 details>small{margin:6px 0 10px}
+@media(max-width:360px){.inicio22 article.premios24,.metas18 article.premios24{padding:12px}.faixa24{gap:5px;font-size:14px}}

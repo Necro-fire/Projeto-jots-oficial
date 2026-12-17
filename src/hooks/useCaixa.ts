@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useFilial } from "@/contexts/FilialContext";
 
@@ -80,12 +80,16 @@ export function useMovimentacoes(caixaId: string | null) {
 /** Caixa aberto da filial, em tempo real. `null` = fechado (estado real do banco). */
 export function useCaixaAberto(filialId: string | null) {
   const [caixa, setCaixa] = useState<DbCaixa | null>(null);
+  const numero=useRef(0);
+  const [erro, falha]=useState(false);
   const [loading, setLoading] = useState(true);
 
   const fetchCaixa = useCallback(async () => {
+    const req=++numero.current;
+    try{
     if (!filialId || filialId === "all") {
       setCaixa(null);
-      setLoading(false);
+      falha(false);
       return;
     }
     // limit(1) em vez de maybeSingle(): nunca falha por haver mais de uma linha.
@@ -96,8 +100,12 @@ export function useCaixaAberto(filialId: string | null) {
       .eq("status", "aberto")
       .order("aberto_em", { ascending: false })
       .limit(1);
-    if (!error) setCaixa((data && data[0]) || null);
-    setLoading(false);
+    if(req!==numero.current)return;
+    if(error)throw error;
+    falha(false);
+    setCaixa(data?.[0] || null);
+    }catch{if(req===numero.current){setCaixa(null);falha(true)}}
+    finally{if(req===numero.current)setLoading(false)}
   }, [filialId]);
 
   useEffect(() => {
@@ -107,10 +115,10 @@ export function useCaixaAberto(filialId: string | null) {
       .channel(`caixa-aberto-${filialId ?? "none"}-${Math.random().toString(36).slice(2, 7)}`)
       .on("postgres_changes", { event: "*", schema: "public", table: "caixas" }, () => fetchCaixa())
       .subscribe();
-    return () => { supabase.removeChannel(ch); };
+    return () => { ++numero.current; supabase.removeChannel(ch); };
   }, [fetchCaixa, filialId]);
 
-  return { caixa, loading, refetch: fetchCaixa };
+  return { caixa:caixa?.filial_id===filialId?caixa:null, loading, erro, refetch: fetchCaixa };
 }
 
 // As operações abaixo são transações no banco: usuário, permissão, filial e saldo

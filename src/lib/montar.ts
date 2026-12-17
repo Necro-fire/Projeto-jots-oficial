@@ -1,10 +1,13 @@
+import { desenharClip, type fotosExtras } from "./montagemClip";
+import { alturaVista, larguraVista, enquadrar } from "./enquadramento";
+
 // Trabalha apenas sobre uma cópia das duas imagens públicas.
 export function montar(
   imgs: HTMLImageElement[],
   pos: number[],
   nivel: number,
   inteira: boolean,
-  dados: { titulo: string; info: string; medidas: string },
+  dados: { titulo: string; info: string; medidas: string; extras?: ReturnType<typeof fotosExtras> },
   suave = false,
 ) {
   const c = document.createElement("canvas");
@@ -13,42 +16,39 @@ export function montar(
   const g = c.getContext("2d")!;
   g.fillStyle = "#fff";
   g.fillRect(0, 0, 1200, 1240);
-  const faixa = 100, inicio = 530 - faixa / 2;
   const moldura = new Path2D();
   moldura.roundRect(40, 20, 1120, 1200, 42);
   g.save();
+  const clip = dados.extras?.length && imgs.length === 2 + dados.extras.length;
+  if (clip && dados.extras) {
+    suave = true;
+    desenharClip(g,imgs,dados.extras);
+  }
   if (!suave) g.clip(moldura);
-  const linhas = suave ? 560 : 510;
+  const linhas = suave ? alturaVista : 510;
   const camada = document.createElement("canvas");
-  camada.width = 1120;
+  camada.width = larguraVista;
   camada.height = linhas;
   const ctx = camada.getContext("2d")!;
-  for (let i = 0; i < 2; i++) {
+  for (let i = 0; !clip && i < 2; i++) {
     const img = imgs[i],
       w = img.naturalWidth,
       h = img.naturalHeight;
-    const escala = inteira ? Math.min(1120 / w, 510 / h) : 1120 / w;
-    const altura = Math.min(h, 510 / escala),
-      top = Math.min(
-        h - altura,
-        Math.max(0, (h * (pos[i] + (h > w ? (i ? 11 : 7) : 0))) / 100 - altura / 2),
-      );
-    const origem = suave ? (i ? inicio : 10) : (i ? 710 : 20);
-    const margem = (510 - altura * escala) / 2 + (suave && i ? 60 : 0);
-    const x = (1120 - w * escala) / 2;
-    const y = margem - top * escala;
-    if (!nivel && !suave) {
+    // Frente e lateral encostam sem misturar pixels nem clarear as bordas.
+    const origem = suave ? 10 + i * alturaVista : (i ? 710 : 20);
+    const [x, y, largura, altura] = enquadrar(w, h, i === 1, pos[i], inteira, linhas);
+    if (!nivel) {
       g.save();
       g.beginPath();
       g.rect(40, origem, 1120, linhas);
       g.clip();
-      g.drawImage(img, 40 + x, origem + y, w * escala, h * escala);
+      g.drawImage(img, 40 + x, origem + y, largura, altura);
       g.restore();
       continue;
     }
     ctx.fillStyle = "#fff";
     ctx.fillRect(0, 0, 1120, linhas);
-    ctx.drawImage(img, x, y, w * escala, h * escala);
+    ctx.drawImage(img, x, y, largura, altura);
     const pixels = ctx.getImageData(0, 0, 1120, linhas),
       d = pixels.data;
     // Estima o fundo por faixa. Preserva tons escuros e áreas saturadas.
@@ -79,16 +79,6 @@ export function montar(
         const saturacao = Math.min(1, Math.max(0, (48 - cor) / 30));
         const a = Math.min(1, (nivel / 200) * luminosidade * saturacao);
         for (let k = j; k < j + 3; k++) d[k] += (255 - d[k]) * a;
-      }
-    }
-    if (suave && i) {
-      // Pesos complementares evitam que o branco apareça entre as fotos.
-      const anterior = g.getImageData(40, inicio, 1120, faixa).data;
-      for (let row = 0; row < faixa; row++) {
-        const t = row / (faixa - 1);
-        const peso = t * t * (3 - 2 * t);
-        for (let j = row * 4480; j < (row + 1) * 4480; j++)
-          d[j] = anterior[j] * (1 - peso) + d[j] * peso;
       }
     }
     ctx.putImageData(pixels, 0, 0);

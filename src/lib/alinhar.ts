@@ -6,9 +6,17 @@ export function alinhar(img: HTMLImageElement, centro?: number) {
       1800,
       Math.round((w * img.naturalHeight) / img.naturalWidth),
     ));
-  const g = c.getContext("2d")!;
-  g.drawImage(img, 0, 0, w, h);
-  const d = g.getImageData(0, 0, w, h).data;
+  try {
+    c.getContext("2d")!.drawImage(img, 0, 0, w, h);
+    return alinharPixels(c, centro);
+  } finally {
+    c.width = c.height = 1;
+  }
+}
+
+function alinharPixels(c: HTMLCanvasElement, centro?: number) {
+  const { width: w, height: h } = c;
+  const d = c.getContext("2d")!.getImageData(0, 0, w, h).data;
   const xs: number[] = [],
     ys: number[] = [];
   for (let y = 9; y < h - 9; y += 2)

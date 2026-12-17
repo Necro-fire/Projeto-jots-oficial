@@ -128,7 +128,10 @@ export const DEFAULT_HISTORY_DAYS = 90;
 /** Eventos Realtime que chegam em sequência (ex.: venda de 10 itens) viram uma única atualização. */
 const REALTIME_BATCH_MS = 200;
 
+// Metadados usados na busca e ordenação. A galeria busca as fichas completas ao rolar.
+const indice = "id,model,code,barcode,referencia,filial_id,status,created_at,color,cor_armacao,cor_haste,cor_acessorio,estilo,classificacao,category,categoria_acessorio,tipo_acessorio,subcategoria_acessorio";
 interface RealtimeOptions {
+  indiceProdutos?: boolean;
   /** Filtra por filial selecionada (padrão: sim). */
   filterFilial?: boolean;
   /** Só linhas com created_at dentro dos últimos N dias. `null`/ausente: sem janela. */
@@ -216,14 +219,15 @@ try {
 }
 
 function useRealtimeTable<T extends { id: string }>(table: string, options: RealtimeOptions = {}) {
+  const resumido = table === "produtos" && !!options.indiceProdutos;
   const { filterFilial = true, sinceDays = null } = options;
   const { selectedFilial, isFilialRestricted } = useFilial();
   const channelRef = useRef<any>(null);
 
   // Quem pode ver várias filiais baixa o conjunto completo uma única vez e filtra na tela:
   // trocar de filial não vai ao servidor. Usuário preso a uma filial baixa só a dela.
-  const filialId = filterFilial && isFilialRestricted && selectedFilial !== "all" ? selectedFilial : null;
-  const cacheKey = `${table}|${filialId ?? "-"}|${sinceDays ?? "all"}`;
+  const filialId = filterFilial && (isFilialRestricted || resumido) && selectedFilial !== "all" ? selectedFilial : null;
+  const cacheKey = `${resumido ? "indice" : table}|${filialId ?? "-"}|${sinceDays ?? "all"}`;
 
   // `key` diz a que filial/janela as linhas pertencem: nunca mostramos a lista de outra filial.
   const [state, setState] = useState<{ key: string; rows: T[] } | null>(() => {
@@ -268,7 +272,7 @@ function useRealtimeTable<T extends { id: string }>(table: string, options: Real
 
     // Limite de segurança contra laço infinito em resposta inesperada
     for (let page = 0; page < 1000; page++) {
-      let query = (supabase as any).from(table).select("*");
+      let query = (supabase as any).from(table).select(resumido ? indice : "*");
       if (filialId) {
         query = query.eq("filial_id", filialId);
       }
@@ -303,7 +307,7 @@ function useRealtimeTable<T extends { id: string }>(table: string, options: Real
     if (seq !== fetchSeq.current) return;
     // Em falha mantém o que já havia (ou lista vazia) e encerra o "carregando".
     commit(failed ? rowsRef.current : all);
-  }, [table, filialId, sinceIso, commit]);
+  }, [table, filialId, sinceIso, commit, resumido]);
 
   useEffect(() => {
     const seqCounter = fetchSeq;
@@ -367,8 +371,8 @@ function useRealtimeTable<T extends { id: string }>(table: string, options: Real
   return { data, loading, refetch: fetchData, filialDaEtiqueta };
 }
 
-export function useProducts() {
-  return useRealtimeTable<DbProduct>("produtos");
+export function useProducts(indiceProdutos = false) {
+  return useRealtimeTable<DbProduct>("produtos",{indiceProdutos});
 }
 
 export function useClients() {

@@ -21,7 +21,8 @@ function lerPersonalizados(valor: unknown): Record<string, number> | undefined {
   return validos.length > 0 ? Object.fromEntries(validos) : undefined;
 }
 
-const KEY = "jots:pdv-session:v1";
+const KEY = import.meta.env.DEV && !import.meta.env.VITE_SUPABASE_URL && !import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY
+  ? "jots:teste-local:pdv" : "jots:pdv-session:v1";
 
 function storage(): Storage | null {
   try {

@@ -16,12 +16,12 @@ const entrada =
 export default function CustosJ({
   lista,
 
-  editando, revisar, gravar,
+  gravar,
 }: {
   lista: Ficha[];
   gravar:(ids:string[],linha:Faixa,custo:number)=>Promise<void>;
 
-  editando: string; revisar?:(p:Ficha)=>void;
+
 }) {
   const semLinha = lista.filter(p=>!p.faixa || !faixas.includes(p.faixa));
   const pendentes = lista.filter(p=>p.faixa && faixas.includes(p.faixa) && !p.custo);
@@ -70,18 +70,6 @@ export default function CustosJ({
   }
   return (
     <>
-    {!!semLinha.length && <details className="rounded-2xl border border-red-400/40 bg-zinc-900 p-4 space-y-3 text-zinc-100">
-      <summary className="cursor-pointer font-semibold text-red-300">Sem linha de venda · {semLinha.length}</summary>
-      {semLinha.length>20 && <p>Mostrando as primeiras 20 pendências.</p>}
-      {semLinha.slice(0,20).map(p=><div className="flex gap-3 items-center" key={p.id}>
-        {p.frente && <img src={p.frente} alt="" className="size-14 shrink-0 rounded-lg object-contain"/>}
-        <span className="min-w-0 flex-1 break-words">{p.model} · {p.classificacao}</span>
-        {revisar && <button type="button" disabled={busy||editando===p.id}
-          className="shrink-0 min-h-11 rounded-xl px-3 text-sm font-semibold text-white bg-red-700 hover:bg-red-800 focus-visible:outline focus-visible:outline-red-300 disabled:opacity-60"
-          aria-label={`Definir linha de ${p.model} ${p.classificacao}`}
-          onClick={()=>revisar(p)}>{editando===p.id?"Em edição":"Definir linha"}</button>}
-      </div>)}
-    </details>}
     {pendentes.length ? <details
       className="rounded-2xl bg-zinc-900 p-4"
       onToggle={(e) => {
@@ -142,7 +130,7 @@ export default function CustosJ({
                     )
                   }
                 />
-                <img
+                <img loading="lazy" decoding="async"
                   className="size-14 object-cover rounded-lg"
                   alt=""
                   src={f.frente}
@@ -163,14 +151,11 @@ export default function CustosJ({
             <button
               type="button"
               className={botao + " !bg-emerald-300 text-black w-full"}
-              disabled={!custo || !ids.length || ids.includes(editando)}
+              disabled={!custo || !ids.length}
               onClick={() => aplicar()}
             >
               Aplicar custo em {ids.length} ficha(s)
             </button>
-            {ids.includes(editando) && (
-              <p>Finalize a edição da ficha antes de aplicar o custo.</p>
-            )}
           </>
         ) : (
           <p>Nenhum custo pendente em {grupo}.</p>

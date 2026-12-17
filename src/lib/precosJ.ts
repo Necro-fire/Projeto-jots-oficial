@@ -49,3 +49,18 @@ export function lote(
   if (itens.length !== ids.length) throw Error("Seleção desatualizada");
   return itens.map((f) => ({ ...f, custo }));
 }
+
+// Os valores vêm das colunas identificadas. Nunca procurar um preço nos dois lados.
+export function linhaPeloVarejo(varejo?:number) {
+  return faixas.find(f => inicial[f] === varejo);
+}
+export function linhaPeloPar(p:Pick<Ficha,"retail_price"|"wholesale_price">) {
+  const linha = linhaPeloVarejo(p.retail_price);
+  return linha && venda(linha).wholesale_price === p.wholesale_price ? linha : undefined;
+}
+export type Definicao = {
+  id:string; varejo:number|null; atacado:number|null; linha:Faixa; foto:string|null;
+};
+export function definicao(p:Ficha,linha:Faixa):Definicao {
+  return {id:p.id, varejo:p.retail_price??null, atacado:p.wholesale_price??null, linha, foto:p.frente||null};
+}

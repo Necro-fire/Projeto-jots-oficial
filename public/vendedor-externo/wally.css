@@ -1,0 +1,7 @@
+:root{font:16px/1.3 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color-scheme:dark;background:#090c10;color:#f2f5fa}
+body{display:flex;flex-direction:column;margin:0;height:100vh;height:100dvh}
+header{display:flex;align-items:center;gap:8px;padding:calc(4px + env(safe-area-inset-top)) 14px 4px;background:#141b24;border-bottom:1px solid #29313e;font-size:.88rem}
+header b{font-weight:600;flex:1}span{color:#a7b7cf}
+button{font:inherit;font-size:.85rem;background:transparent;color:#a3c9ff;border:0;padding:9px 4px;min-height:40px;cursor:pointer}
+#sync{color:#f7cd89}#sync.ok{color:#74e4ba}
+iframe{min-height:0;flex:1;border:0;width:100%}

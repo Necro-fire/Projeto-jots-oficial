@@ -6,7 +6,7 @@ import { savePdvSession } from "@/lib/pdvSession";
 const mocks = vi.hoisted(() => ({
   touch: false,
   createVenda: vi.fn(),
-  descontos: [] as unknown[],
+  descontos: [] as object[],
   produtos: [] as unknown[],
   clientes: [{ id: "c1", store_name: "Ótica Teste" }],
   toast: { error: vi.fn(), info: vi.fn(), success: vi.fn() },
@@ -35,7 +35,7 @@ vi.mock("@/hooks/useSupabaseData", () => ({
   useClients: () => ({ data: mocks.clientes }),
   createVenda: mocks.createVenda,
 }));
-vi.mock("@/hooks/useDescontosAtacado", () => ({ useDescontosAtacado: () => ({ data: mocks.descontos }) }));
+vi.mock("@/hooks/useDescontosAtacado", () => ({ useDescontosAtacado: () => ({ data: mocks.descontos.map(d=>({filial_id:"1",...d})) }) }));
 vi.mock("@/hooks/useCaixa", () => ({ useCaixaAberto: () => ({ caixa: { id: "cx" }, loading: false }) }));
 vi.mock("@/hooks/useConsignados", () => ({ createConsignado: vi.fn() }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: {} }));
@@ -206,7 +206,7 @@ describe("personalização no PDV", () => {
       expect(posicoes()).toEqual(["2º", "1º", "3º"]);
       expect(texto()).toContain("-R$ 5.00  →  -10%  →  -20%");
       await aplicar();
-      expect(texto()).toContain("Atacado -R$5.00 + -10% + -20%");
+      expect(texto()).toContain("Atacado -R$5,00 + -10% + -20%");
       const { itens, total } = await finalizar();
       expect(itens[0]).toMatchObject({ unit_price: 3.6, regras: ["f5", "p10", "p20"] }); // 10 -> 5 -> 4,50 -> 3,60
       expect(total).toBeCloseTo(3.6, 2);
@@ -365,5 +365,27 @@ describe("seleção pelo toque no PDV", () => {
     await clicar(botao("Ampliar foto de BS91010 · C5"));
     expect(document.querySelector('[role="dialog"]')).toBeTruthy();
     expect(botao("Sacola (1)")).toBeTruthy();
+  });
+});
+
+describe("atacado por loja", () => {
+  beforeEach(() => {
+    const regra = { id: "loja", status: "active", tipo_desconto: "todas_armacoes", tipo_valor: "fixo", valor_desconto: 10, quantidade_minima: 5 };
+    mocks.descontos = [regra, { ...regra, id: "outra", filial_id: "2", quantidade_minima: 1 }];
+    mocks.produtos.push(...[48, 48, 48, 38, 80].map((retail_price, i) => ({
+      id: "p" + i, referencia: "REF" + i, model: "Modelo " + i, retail_price,
+      stock: 1, status: "active", filial_id: "1", is_acessorio: false,
+    })));
+  });
+  it("desconta R$ 10 em cada armação de linhas diferentes ao atingir cinco", async () => {
+    await abrir(["p0", "p1", "p2", "p3", "p4"]);
+    expect(texto()).toContain("Atacado aplicado");
+    const { total, itens } = await finalizar();
+    expect(total).toBe(212);
+    expect(itens.map(i => i.unit_price).sort()).toEqual([28, 38, 38, 38, 70]);
+  });
+  it("quatro armações e um acessório não atingem a meta e ignoram a regra da outra loja", async () => {
+    await abrir(["p0", "p1", "p2", "p3", "f1"]);
+    expect((await finalizar()).total).toBe(187);
   });
 });
