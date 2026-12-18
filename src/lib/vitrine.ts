@@ -41,6 +41,7 @@ export function bytes(url: string) {
   return Uint8Array.from(atob(url.split(",")[1]), (s) => s.charCodeAt(0));
 }
 import { montar } from "./montar";
+import { marcaCatalogo } from "./marcaCatalogo";
 export type Ajuste = {
   suave?: boolean;
   nivel: number;
@@ -48,22 +49,24 @@ export type Ajuste = {
   base: number;
   inteira: boolean;
 };
-export const padrao: Ajuste = { nivel: 0, topo: 50, base: 50, inteira: false };
+export const padrao: Ajuste = { nivel: 0, topo: 50, base: 50, inteira: false, suave: true };
 export async function compor(p: Produto, ajuste: Ajuste = padrao) {
-  const imgs = await Promise.all(
-    p.fotos.map(async (src) => {
+  const [marca, imgs] = await Promise.all([
+    marcaCatalogo(),
+    Promise.all(p.fotos.map(async (src) => {
       const im = new Image();
       im.src = src;
       await im.decode();
       return im;
-    }),
-  );
+    })),
+  ]);
   return montar(
     imgs,
     [ajuste.topo, ajuste.base],
     ajuste.nivel,
     ajuste.inteira,
     p,
+    marca,
     ajuste.suave,
   );
 }

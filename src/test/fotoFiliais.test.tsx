@@ -27,6 +27,12 @@ it("linha define o custo da ficha e descarta o ajuste anterior ao mudar de linha
   tocar("Usar custo da linha Basic");
   expect(custo()).toHaveValue("8,22");
   editar(/Custo unitário/,"622");
+  editar(/Custo unitário/,"0");
+  expect(custo()).toHaveValue("8,22");
+  editar(/Custo unitário/,"610");
+  editar(/Custo unitário/,"");
+  expect(custo()).toHaveValue("8,22");
+  editar(/Custo unitário/,"622");
   tocar("Premium");
   expect(custo()).toHaveValue("9,33");
   tocar("Gold");

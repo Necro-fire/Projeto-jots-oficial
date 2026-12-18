@@ -9,7 +9,7 @@ const api=vi.hoisted(()=>({ler:vi.fn(async()=>"BR7750 C4 51□18-135"),rpc:vi.fn
 vi.mock("@/integrations/supabase/client",()=>({supabase:{rpc:api.rpc,storage:{from:()=>({
   upload:api.upload,remove:api.remove,getPublicUrl:()=>({data:{publicUrl:"teste.jpg"}})
 })}}}));
-vi.mock("@/lib/vitrine",()=>({prepararImagem:vi.fn(async()=>({fotoDupla:"data:image/jpeg;base64,Zm90bw=="}))}));
+vi.mock("@/lib/vitrine",async importOriginal=>({...(await importOriginal<typeof import("@/lib/vitrine")>()),compor:vi.fn(async()=>"data:image/jpeg;base64,Zm90bw=="),prepararImagem:vi.fn(async()=>({fotoDupla:"data:image/jpeg;base64,Zm90bw=="}))}));
 vi.mock("@/lib/cadastroFoto",async original=>({
   ...(await original<typeof import("@/lib/cadastroFoto")>()),
   rascunhos:async()=>[],fotoLocal:async(f:File)=>f.name,
@@ -55,7 +55,7 @@ it("recalcula sem alterar material, permite corrigir e não assume que Solar é 
   expect(ncm.value).toBe("90031910");
 });
 
-it("cadastra o TR90 do vídeo, com custo opcional, numa só transação na matriz",async()=>{
+it("cadastra o TR90 do vídeo, com custo manual, numa só transação na matriz",async()=>{
   vi.stubGlobal("Image",class {async decode(){}});
   api.upload.mockResolvedValue({error:null});
   api.rpc.mockResolvedValue({data:[{id:"1",barcode:"100000002",filial_id:"1"}]});

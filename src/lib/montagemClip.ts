@@ -8,13 +8,15 @@ export function fotosExtras(lentes: LenteExtra[]) {
   }] : []);
 }
 
+export const divisorClip = (quantidade: number) => quantidade > 5 ? 734 : 852;
+
 // Mesma área de 1200 × 1060 para a prévia e a imagem salva. A haste e a
 // referência da lente nunca entram no catálogo, só as fotos das capas.
 export function desenharClip(
   g:CanvasRenderingContext2D, imgs:HTMLImageElement[], extras:ReturnType<typeof fotosExtras>,
 ) {
-  function foto(img:HTMLImageElement,x:number,y:number,w:number,h:number,preencher=false) {
-    const escala = (preencher ? Math.max : Math.min)(w/img.naturalWidth,h/img.naturalHeight);
+  function foto(img:HTMLImageElement,x:number,y:number,w:number,h:number) {
+    const escala = Math.min(w/img.naturalWidth,h/img.naturalHeight);
     const a=img.naturalWidth*escala, b=img.naturalHeight*escala;
     g.save();
     g.beginPath();
@@ -26,14 +28,7 @@ export function desenharClip(
   g.save();
   const colunas = extras.length>5 ? 2 : 1;
   const linhas = Math.ceil(extras.length/colunas);
-  const divisor = colunas===1 ? 852 : 734;
-  g.fillStyle="#fff";
-  g.fillRect(0,0,1200,1060);
-  for (let i=0; i<2; i++) {
-    const img=imgs[i];
-    // Mostra a largura inteira da armação e limita a altura do corte.
-    foto(img,18,14+i*520,divisor-36,512,img.naturalWidth/img.naturalHeight < (divisor-36)/512);
-  }
+  const divisor = divisorClip(extras.length);
   g.fillStyle="#edf0f4";
   g.fillRect(divisor,0,1200-divisor,1060);
   const passoX=(1200-divisor-20)/colunas;

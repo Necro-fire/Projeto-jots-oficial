@@ -1,9 +1,8 @@
 import { LenteSolar } from "./components/CamposLente";
-import { CategoriaFoto, LentesClip, PreviaClip } from "./components/ComplementosFoto";
+import { CategoriaFoto, LentesClip, PreviaCatalogo } from "./components/ComplementosFoto";
 import { idadePelaLente, lenteVazia, padroesArmacao } from "./lib/especificacaoFoto";
 import { CLASSIFICACOES_PRODUTO } from "./data/productConstants";
 import { exemplo, type Aprendizado, type Dicas, type Vetores } from "./lib/iaJots";
-import { alturaVista, larguraVista, enquadrar } from "./lib/enquadramento";
 import {analisarFoto, type Aparencia} from "./lib/aparencia";
 import { grupoFiscal, sugestaoFiscal } from "./lib/fiscalFoto";
 import { CurrencyInput } from "./components/ui/currency-input";
@@ -25,28 +24,11 @@ import {
   type Ficha,
 } from "./lib/cadastroFoto";
 
-function PreviaDupla({ frente, lateral, refazer, clip }: {
-  clip?:Ficha;
-  frente: string; lateral: string; refazer: (passo: number) => void;
-}) {
+function PreviaDupla({ f, refazer }: {f: Ficha; refazer: (passo: number) => void}) {
   return (
     <section className="space-y-2 mx-auto max-w-sm" aria-label="Prévia da foto dupla">
       <h2 className="font-semibold">Confira a foto do catálogo</h2>
-      {clip ? <PreviaClip f={clip}/> : <div className="rounded-lg overflow-hidden bg-white">
-        {[frente, lateral].map((src, i) => (
-          <div key={i} className="relative overflow-hidden" style={{ aspectRatio: larguraVista + "/" + alturaVista }}>
-            <img
-              src={src}
-              alt={i ? "Lateral no catálogo" : "Frente no catálogo"}
-              className="absolute w-full h-auto top-0"
-              onLoad={({ currentTarget: img }) => {
-                const [, y] = enquadrar(img.naturalWidth, img.naturalHeight, i === 1);
-                img.style.top = (100 * y / alturaVista) + "%";
-              }}
-            />
-          </div>
-        ))}
-      </div>}
+      <PreviaCatalogo f={f}/>
       <div className="grid grid-cols-2 gap-2">
         {["Refazer frente", "Refazer lateral"].map((texto, i) => (
           <button type="button" key={texto} onClick={() => refazer(i + 2)}
@@ -152,7 +134,7 @@ export default function Cadastro({integracao}:{integracao:Integracao}) {
   const custoDaLinha = integracao.podeVerCusto && base.faixa ? integracao.custos?.[base.faixa] : undefined;
   const f:Ficha = {
     ...base,
-    custo: integracao.podeVerCusto ? base.custo ?? custoDaLinha : undefined,
+    custo: integracao.podeVerCusto ? base.custo || custoDaLinha : undefined,
     categoriaIdade: base.categoriaIdade || idadePelaLente(base.lens_size),
     lentesExtras: base.tipo==="Clip-on" ? base.lentesExtras || [lenteVazia()] : undefined,
     formato: sugerido.formato || base.formato,
@@ -192,7 +174,7 @@ export default function Cadastro({integracao}:{integracao:Integracao}) {
     contar(0);
   }
   function alterar(p: Partial<Ficha>) {
-    if (p.faixa && p.faixa!==base.faixa) p={...p,custo:undefined};
+    if (p.faixa && base.faixa && p.faixa!==base.faixa) p={...p,custo:undefined};
     if (p.tipo==="Clip-on" && !base.lentesExtras) p={...p,lentesExtras:[lenteVazia()]};
     for (const k of Object.keys(vazio) as (keyof typeof vazio)[]) {
       if (k in p) manuais.current.set(k,Symbol());
@@ -615,8 +597,7 @@ export default function Cadastro({integracao}:{integracao:Integracao}) {
               ocupado={ocupado} classe={campo} esperar={delta=>{abrirLentes(n=>n+delta);confirmar(false)}}
               alterar={lentesExtras=>alterar({lentesExtras})}/>}
             {f.frente && f.lateral && (
-              <PreviaDupla frente={f.frente} lateral={f.lateral}
-                clip={f.tipo==="Clip-on" && f.lentesExtras?.some(l=>l.foto) ? f : undefined}
+              <PreviaDupla f={f}
                 refazer={passo => abrirCamera({ passo, uma: true })} />
             )}
             {pendentes>0 && <div className="flex items-center gap-2 rounded-xl bg-blue-950 p-3 text-sm text-blue-100">
@@ -759,7 +740,7 @@ export default function Cadastro({integracao}:{integracao:Integracao}) {
                 </div>
                 <p className={f.faixa ? "text-sm text-zinc-300" : "pt-1 text-sm text-red-300"}>{f.faixa?resumo(f.faixa):"Escolha uma linha para salvar."}</p>
                 {integracao.podeVerCusto && f.faixa && !!f.custo && <p aria-live="polite" className="text-sm text-emerald-300">
-                  {base.custo===undefined ? "Custo sugerido" : "Custo manual"} · {dinheiro(f.custo)}
+                  {base.custo ? "Custo manual" : "Custo automático"} · {dinheiro(f.custo)}
                 </p>}
                 {!f.tipo && f.frente && !pendentes && <p className="text-sm text-red-300">Escolha a classificação no início da ficha.</p>}
               </div>
@@ -817,10 +798,16 @@ export default function Cadastro({integracao}:{integracao:Integracao}) {
               </label>
               {integracao.podeVerCusto && <div className="text-sm">
                 <label className="block">
-                  Custo unitário (R$) · {custoDaLinha ? (base.custo === undefined ? "sugerido" : "manual") : "opcional"}
-                  <CurrencyInput className={campo} value={f.custo || 0} onValueChange={custo=>alterar({custo})} />
+                  Custo unitário (R$) · {base.custo ? "manual" : !f.faixa ? "escolha a linha" :
+                    custoDaLinha ? "automático" : integracao.custos ? "confira após salvar" : "consultando…"}
+                  <CurrencyInput className={campo} value={f.custo || 0} onFocus={e=>e.currentTarget.select()}
+                    onValueChange={custo=>alterar({custo:custo || undefined})} />
                 </label>
-                {!!custoDaLinha && base.custo!==undefined && <button type="button" className="mt-1 min-h-10 text-blue-300"
+                {f.faixa && !base.custo && <p className="mt-1 text-xs text-zinc-300">
+                  {integracao.custos && !custoDaLinha ? "Não foi possível consultar o custo da linha." :
+                    "Em branco ou zero usa o custo da linha. Digite outro valor para esta peça."}
+                </p>}
+                {!!custoDaLinha && !!base.custo && <button type="button" className="mt-1 min-h-10 text-blue-300"
                   onClick={()=>alterar({custo:undefined})}>Usar custo da linha {f.faixa}</button>}
               </div>}
             </section>

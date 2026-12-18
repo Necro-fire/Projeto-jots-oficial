@@ -129,6 +129,26 @@ async function encontrar(props: Props = {}) {
   return tela;
 }
 
+it("na ficha nova, a linha preenche os preços sem depender da fila de etiquetas", async () => {
+  mocks.rpc.mockResolvedValueOnce({ data: { Premium: 9.33, Basic: 8.22 }, error: null });
+  abrirCadastro();
+  await escolherFilial("Filial 2");
+  await escolher(ao_lado("Classificação do Produto *", '[role="combobox"]'), "Receituário");
+  clicar("Premium");
+  const custo = () => screen.getByLabelText("Custo (R$)");
+  expect(preco()).toHaveValue("65,00");
+  await waitFor(() => expect(custo()).toHaveValue("9,33"));
+  digitar(custo(), "712");
+  clicar("Premium");
+  expect(custo()).toHaveValue("7,12");
+  digitar(custo(), "");
+  expect(custo()).toHaveValue("9,33");
+  clicar("Basic");
+  expect(preco()).toHaveValue("48,00");
+  expect(custo()).toHaveValue("8,22");
+  expect(mocks.rpc.mock.calls).toEqual([["jots_custos_sugeridos", {}]]);
+});
+
 describe("cadastro de armação que já existe", () => {
   it("deixa a própria tela vermelha, sem abrir outra janela, e preenche os campos", async () => {
     await encontrar();

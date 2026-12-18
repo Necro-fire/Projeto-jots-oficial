@@ -6,6 +6,8 @@
  *   Line 2: Classificação   |   Haste: XX  Lente: XX  Ponte: XX
  */
 
+import { marcaCatalogo } from "./marcaCatalogo";
+
 const FOOTER_CATEGORIES = ["Receituário", "Solar", "Clip-on"];
 const FOOTER_RATIO = 0.10;
 const MAX_FOOTER_RATIO = 0.15;
@@ -62,6 +64,11 @@ export async function renderImageWithFooter(
   finalCtx.fillRect(0, footerY, srcW, FOOTER_SEPARATOR_HEIGHT);
 
   const pad = Math.round(srcW * 0.04);
+  const marca = await marcaCatalogo();
+  const largura = Math.min(footerH * 1.1, srcW * 0.16);
+  const altura = largura * marca.height / marca.width;
+  finalCtx.drawImage(marca, srcW - pad - largura, footerY + (footerH - altura) / 2, largura, altura);
+  const maxTextW = srcW - pad * 3 - largura;
   const nameText = productName || "";
   if (nameText) {
     const nameFontSize = clampFontSize(footerH * 0.35, srcW);
@@ -69,7 +76,6 @@ export async function renderImageWithFooter(
     finalCtx.fillStyle = "#ffffff";
     finalCtx.textBaseline = "middle";
     finalCtx.textAlign = "left";
-    const maxTextW = srcW - pad * 2;
     finalCtx.fillText(nameText, pad, footerY + footerH * 0.33, maxTextW);
   }
 
@@ -89,7 +95,6 @@ export async function renderImageWithFooter(
     finalCtx.fillStyle = "rgba(255, 255, 255, 0.90)";
     finalCtx.textBaseline = "middle";
     finalCtx.textAlign = "left";
-    const maxTextW = srcW - pad * 2;
     finalCtx.fillText(line2Text, pad, nameText ? footerY + footerH * 0.7 : footerY + footerH * 0.5, maxTextW);
   }
 

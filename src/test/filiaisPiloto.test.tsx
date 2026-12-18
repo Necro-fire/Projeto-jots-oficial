@@ -18,7 +18,9 @@ const produto = (id: string, filial: string, ref: string) =>
      stock: 2, category: "Solar", linha_venda: "", custo: 0 }) as unknown as DbProduct;
 
 function painel(filialAtual: string,foto="") {
-  api.rpc.mockImplementation(async (_n: string, p: { _acao?: string }) => ({ data: p._acao === "listar" ? [] : 1 }));
+  api.rpc.mockImplementation(async (nome: string, p: { _acao?: string }) => ({
+    data: nome === "jots_custos_sugeridos" ? { Premium: 9.33 } : p._acao === "listar" ? [] : 1,
+  }));
   return render(
     <QueryClientProvider client={new QueryClient()}>
       <PainelFiliais foto={foto} filialAtual={filialAtual} produtos={[produto("a", "1", "MATRIZ1"), produto("b", "2", "FILIAL2"), produto("c", "3", "FILIAL3")]}
@@ -37,6 +39,8 @@ it("Todas mostra o catálogo sem painéis nem consultas às filas das filiais", 
 it("em Todas abre só a ficha escolhida, sem iniciar uma estação de impressão",async()=>{
   painel("all","2");
   expect(await screen.findByRole("button",{name:/Cadastrar na Filial 2/})).toBeTruthy();
+  fireEvent.click(screen.getByRole("button",{name:"Premium"}));
+  await waitFor(() => expect(screen.getByLabelText(/Custo unitário/)).toHaveValue("9,33"));
   expect(screen.queryByText(/Fila de etiquetas/)).toBeNull();
   expect(api.rpc).not.toHaveBeenCalledWith("etiquetas_matriz",expect.anything());
 });

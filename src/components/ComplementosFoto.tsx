@@ -99,22 +99,22 @@ export function LentesClip({lentes,alterar,esperar,ocupado,classe}:{
 }
 
 // Mostrar o mesmo JPEG que será gerado ao salvar. Adiar enquanto a pessoa digita.
-export function PreviaClip({f}:{f:Ficha}) {
+export function PreviaCatalogo({f}:{f:Ficha}) {
   const [url,mostrar]=useState("");
   const [falha,avisar]=useState(false);
   useEffect(()=>{
     let ativo=true;
     const timer=window.setTimeout(()=>{
-      const p=vitrine({...f,marca:"J"});
+      const p=vitrine({...f, marca:"J", tipo:f.tipo==="Grau" ? "Receituário" : f.tipo, model:f.model.trim().toUpperCase()});
       if (!p) {avisar(true);return}
       compor(p,{...padrao,suave:true}).then(src=>{
         if(ativo){mostrar(src);avisar(false)}
       },()=>{if(ativo)avisar(true)});
     },350);
     return ()=>{ativo=false;clearTimeout(timer)};
-  },[f.frente,f.lateral,f.haste,f.lentesExtras,f.model,f.classificacao,f.faixa,f.material,
+  },[f.tipo,f.frente,f.lateral,f.haste,f.lentesExtras,f.model,f.classificacao,f.faixa,f.material,
      f.formato,f.formatoOlho,f.aro,f.corHaste,f.lens_size,f.bridge_size,f.temple_size]);
   return falha ? <p role="alert">Confira as fotos da montagem.</p> :
-    url ? <img className="rounded-xl w-full" alt="Prévia do clip-on com lentes extras" src={url}/> :
+    url ? <img className="rounded-xl w-full" alt={f.tipo==="Clip-on" && f.lentesExtras?.some(l=>l.foto) ? "Prévia do clip-on com lentes extras" : "Prévia da foto dupla"} src={url}/> :
     <p role="status">Montando a prévia…</p>;
 }

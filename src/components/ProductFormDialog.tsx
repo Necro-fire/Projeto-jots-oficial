@@ -169,10 +169,10 @@ export function ProductFormDialog({
   const produtoAtual: DbProduct | null = product ?? vinculado;
 
   const isEditing = !!produtoAtual;
-  const novaArmacao = cadastroFiliais && !isEditing && !isAcessorio && !!classificacaoProduto &&
+  const novaArmacao = !isEditing && !isAcessorio && !!classificacaoProduto &&
     (filial==="1" || filial==="2" || filial==="all" || !filial) && presetCusto===undefined && !filialDaCompra;
-  const custos = useCustosLinha(open && novaArmacao && canViewCost);
   const linha = novaArmacao ? linhaPeloVarejo(price) : undefined;
+  const custos = useCustosLinha(open && !!linha && canViewCost);
   const custoSugerido = linha && custos?.[linha];
   const custoFinal = custo || custoSugerido || 0;
   const sugestaoIdade = !isEditing && !isAcessorio && !categoriaIdade ? idadePelaLente(lensSize) : undefined;
@@ -1648,7 +1648,7 @@ export function ProductFormDialog({
             <legend className="text-sm font-medium">Linha de venda</legend>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {faixas.map(f=><Button type="button" key={f} variant={linha===f?"default":"outline"} aria-pressed={linha===f}
-                onClick={()=>{ setPrice(venda(f).retail_price); setCusto(0); }}>{f}</Button>)}
+                onClick={()=>{ setPrice(venda(f).retail_price); if(linha && linha!==f) setCusto(0); }}>{f}</Button>)}
             </div>
           </fieldset>}
           {/* Preço, Custo e Quantidade */}
@@ -1662,9 +1662,12 @@ export function ProductFormDialog({
             {canViewCost && (
               <div>
                 <Label htmlFor="product-custo">Custo (R$)</Label>
-                <CurrencyInput id="product-custo" value={custoFinal} onValueChange={setCusto} placeholder="0,00" className="mt-1.5" />
+                <CurrencyInput id="product-custo" value={custoFinal} onFocus={e=>e.currentTarget.select()} onValueChange={setCusto} placeholder="0,00" className="mt-1.5" />
                 {!!custoSugerido && (custo ? <button className="text-xs mt-1 min-h-8 text-primary" type="button"
-                  onClick={()=>setCusto(0)}>Usar sugestão</button> : <p className="text-xs mt-1 text-muted-foreground">Sugerido · {linha}</p>)}
+                  onClick={()=>setCusto(0)}>Usar custo da linha</button> : <p className="text-xs mt-1 text-muted-foreground">Automático · {linha}</p>)}
+                {linha && !custo && !custoSugerido && <p className="text-xs mt-1 text-muted-foreground" role="status">
+                  {custos ? "Custo indisponível. Confira após salvar." : "Consultando custo…"}
+                </p>}
               </div>
             )}
             <div>
